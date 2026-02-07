@@ -176,6 +176,7 @@ export default function GameScene() {
           mapOffset={mapOffset}
           isSelected={selectedUnit?.id === unit.id}
           onClick={handleUnitClick}
+          gameState={gameState}
         />
       ))}
 
@@ -186,6 +187,7 @@ export default function GameScene() {
         mapOffset={mapOffset}
         onMoveClick={handleMoveClick}
         onAttackClick={handleAttackClick}
+        gameState={gameState}
       />
     </group>
   );

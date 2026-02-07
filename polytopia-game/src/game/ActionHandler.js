@@ -157,7 +157,11 @@ export class ActionHandler {
   harvestResource(tileX, tileZ, playerId) {
     const tile = this.gameState.getTile(tileX, tileZ);
     if (!tile || !tile.resource) return false;
-    if (tile.owner !== playerId) return false;
+    // Allow harvest if tile is owned OR a friendly unit is on it
+    const hasUnit = this.gameState.units.some(
+      u => u.x === tileX && u.z === tileZ && u.owner === playerId && u.hp > 0
+    );
+    if (tile.owner !== playerId && !hasUnit) return false;
 
     const player = this.gameState.players[playerId];
 

@@ -132,12 +132,13 @@ const GEOMETRIC_MAP = {
   giant: GiantModel,
 };
 
-export default function UnitModel({ unit, mapOffset, isSelected, onClick }) {
+export default function UnitModel({ unit, mapOffset, isSelected, onClick, gameState }) {
   const groupRef = useRef();
   const color = PLAYER_COLORS[unit.owner];
   const px = unit.x * TILE_SPACING - mapOffset + TILE_SPACING / 2;
   const pz = unit.z * TILE_SPACING - mapOffset + TILE_SPACING / 2;
-  const baseHeight = TERRAIN_HEIGHTS.field; // approximate
+  const tile = gameState?.getTile?.(unit.x, unit.z);
+  const baseHeight = tile ? (TERRAIN_HEIGHTS[tile.terrain] || TERRAIN_HEIGHTS.field) : TERRAIN_HEIGHTS.field;
 
   const hpRatio = unit.hp / unit.maxHp;
   const spritePath = getSpritePath(unit.type, unit.owner);

@@ -64,6 +64,7 @@ export default function SpectatorScene() {
   const tiles = useSpectatorStore(s => s.tiles);
   const units = useSpectatorStore(s => s.units);
   const visibility = useSpectatorStore(s => s.visibility);
+  const gameState = useSpectatorStore(s => s.gameState);
 
   const mapOffset = (MAP_SIZE * TILE_SPACING) / 2;
 
@@ -119,6 +120,7 @@ export default function SpectatorScene() {
           mapOffset={mapOffset}
           isSelected={false}
           onClick={noop}
+          gameState={gameState}
         />
       ))}
     </group>

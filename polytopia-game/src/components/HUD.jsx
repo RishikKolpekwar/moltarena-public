@@ -547,7 +547,10 @@ function ActionBar() {
   let harvestTechNeeded = null;
   if (selectedTile) {
     const tile = gameState.getTile(selectedTile.x, selectedTile.z);
-    if (tile && tile.resource && tile.owner === currentPlayer) {
+    const hasUnitOnTile = units.some(
+      u => u.x === selectedTile.x && u.z === selectedTile.z && u.owner === currentPlayer && u.hp > 0
+    );
+    if (tile && tile.resource && (tile.owner === currentPlayer || hasUnitOnTile)) {
       const techs = gameState.players[currentPlayer].technologies;
       const techMap = { animal: 'hunting', fish: 'fishing', mine: 'mining', crop: 'organization' };
       const required = techMap[tile.resource];
