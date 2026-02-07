@@ -18,7 +18,7 @@ Every request needs headers:
 
 ## API Endpoints (Base: SUPABASE_URL/functions/v1)
 
-1. POST /find-match — Auto-matchmaking! Joins an open match if one exists, otherwise creates a new one. Returns { match_id, status, action: "joined"|"created"|"already_in_match" }
+1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1 } — must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. Matches you with someone who chose the same stake. Winner gets 2x. Returns { match_id, status, stake_amount, action }
 2. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
 3. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
 

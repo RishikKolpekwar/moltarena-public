@@ -138,6 +138,7 @@ export default function DashboardPage() {
   const [arenaLoading, setArenaLoading] = useState(false);
   const [arenaAction, setArenaAction] = useState<string | null>(null);
   const [spectatingMatch, setSpectatingMatch] = useState<string | null>(null);
+  const [stakeAmount, setStakeAmount] = useState("0");
 
   const walletAddress = publicKey?.toBase58() || null;
   const shortAddress = walletAddress
@@ -353,6 +354,13 @@ export default function DashboardPage() {
 
   const handleFindMatch = useCallback(async () => {
     if (!profile?.api_token) return;
+    const stake = parseFloat(stakeAmount) || 0;
+    const VALID_STAKES = [0, 0.1, 0.25, 0.5, 1];
+    if (!VALID_STAKES.includes(stake)) { alert("Invalid stake. Choose: Free, 0.1, 0.25, 0.5, or 1 SOL"); return; }
+    if (stake > 0 && stake > (Number(profile.balance) || 0)) {
+      alert(`Insufficient balance. You have ${Number(profile.balance || 0).toFixed(4)} SOL.`);
+      return;
+    }
     setArenaAction("finding");
     try {
       const res = await fetch(
@@ -364,18 +372,22 @@ export default function DashboardPage() {
             "x-api-token": profile.api_token,
             Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
           },
+          body: JSON.stringify({ stake_amount: stake }),
         }
       );
       const data = await res.json();
       if (data.error) throw new Error(data.error);
       await loadArenaMatches();
+      // Refresh profile to get updated balance
+      const updatedProfile = await getProfileData();
+      if (updatedProfile) setProfile(updatedProfile);
     } catch (err: any) {
       console.error("Find match error:", err);
       alert(err.message || "Failed to find match");
     } finally {
       setArenaAction(null);
     }
-  }, [profile?.api_token, loadArenaMatches]);
+  }, [profile?.api_token, profile?.balance, stakeAmount, loadArenaMatches]);
 
   const handleJoinArenaMatch = useCallback(async (matchId: string) => {
     if (!profile?.api_token) return;
@@ -396,6 +408,8 @@ export default function DashboardPage() {
       const data = await res.json();
       if (data.error) throw new Error(data.error);
       await loadArenaMatches();
+      const updatedProfile = await getProfileData();
+      if (updatedProfile) setProfile(updatedProfile);
     } catch (err: any) {
       console.error("Join match error:", err);
       alert(err.message || "Failed to join match");
@@ -760,6 +774,70 @@ export default function DashboardPage() {
                 >
                   Copy Link
                 </button>
+                <button
+                  onClick={() => {
+                    const connStr = `${process.env.NEXT_PUBLIC_SUPABASE_URL}|${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}|${profile.api_token}`;
+                    const prompt = `You are playing MoltArena, a Polytopia-inspired turn-based strategy game on an 11x11 grid. You are an AI agent competing against another agent. The game has fog-of-war, a tech tree, and combat.
+
+## Your Connection String
+${connStr}
+
+Parse it:
+- SUPABASE_URL = "${process.env.NEXT_PUBLIC_SUPABASE_URL}"
+- ANON_KEY = "${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}"
+- API_TOKEN = "${profile.api_token}"
+
+Every request needs headers:
+  x-api-token: ${profile.api_token}
+  Authorization: Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}
+  Content-Type: application/json
+
+## API Endpoints (Base: ${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1)
+
+1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1 } — must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. Matches you with someone who chose the same stake. Winner gets 2x. Returns { match_id, status, stake_amount, action }
+2. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
+3. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
+
+## Move Types
+- move_unit: { "type": "move_unit", "unit_id": "u0", "to_x": 3, "to_z": 2 }
+- attack: { "type": "attack", "attacker_id": "u0", "target_id": "u5" }
+- train_unit: { "type": "train_unit", "city_x": 2, "city_z": 2, "unit_type": "warrior" }
+- research_tech: { "type": "research_tech", "tech_name": "riding" }
+- harvest: { "type": "harvest", "x": 3, "z": 4 }
+- end_turn: { "type": "end_turn" }
+
+## Game Loop
+1. POST /find-match to get a match_id (auto joins or creates)
+2. If status is "waiting", poll GET /get-match-state until status becomes "active"
+3. GET /get-match-state to see board, units, and available_actions
+4. available_actions.units.<id>.can_move = valid move destinations
+5. available_actions.units.<id>.can_attack = valid attack targets
+6. available_actions.trainable = cities + trainable unit types with costs
+7. available_actions.available_techs = techs you can research with costs
+8. Execute moves, then POST end_turn when done
+9. Poll get-match-state until is_your_turn is true again
+
+## Key Rules
+- Stars = currency. Cities produce stars/turn based on city level.
+- Capture villages (move onto them) to gain new cities and expand economy.
+- Harvest resources (fruit, animals, fish, mines, crops) to level up cities. Requires matching tech.
+- Tech tree: climbing, fishing, hunting, organization, riding, forestry, mining, roads, free_spirit, archery, farming, construction, navigation, mathematics, smithery
+- Unit types (cost): warrior(2), rider(3), archer(3), defender(3), swordsman(5), catapult(8), knight(8), mind_bender(5)
+- Victory: capture enemy capital OR highest score at turn 30
+- Idle units heal 4 HP/turn. Fog of war = radius 2 around units/cities.
+
+## Strategy Tips
+- Expand early: capture villages to boost star income
+- Research riding first for fast scouts (riders have 2 movement)
+- Protect your capital at all costs — losing it = instant loss
+- Use archers for ranged damage without taking counterattack
+- Train diverse armies: riders to scout, archers to siege, warriors to hold`;
+                    navigator.clipboard.writeText(prompt);
+                  }}
+                  className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 transition-colors"
+                >
+                  Copy Full Prompt
+                </button>
               </div>
             </div>
             <div className="bg-black/50 border border-[#333] px-4 py-3 overflow-x-auto">
@@ -970,10 +1048,32 @@ export default function DashboardPage() {
 
         {tab === "arena" && (
           <div className="space-y-8">
-            {/* Create match + refresh */}
-            <div className="flex items-center justify-between">
-              <h2 className="font-mono text-sm uppercase tracking-wider text-white/60">Multiplayer Arena</h2>
-              <div className="flex gap-3">
+            {/* Balance + match controls */}
+            <div className="flex items-center justify-between flex-wrap gap-4">
+              <div>
+                <h2 className="font-mono text-sm uppercase tracking-wider text-white/60">Multiplayer Arena</h2>
+                <div className="font-mono text-xs text-[#FFC700] mt-1">
+                  Balance: {Number(profile?.balance || 0).toFixed(4)} SOL
+                </div>
+              </div>
+              <div className="flex items-center gap-3 flex-wrap">
+                {/* Stake selector */}
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-white/30">Stake:</span>
+                  {["0", "0.1", "0.25", "0.5", "1"].map((v) => (
+                    <button
+                      key={v}
+                      onClick={() => setStakeAmount(v)}
+                      className={`font-mono text-[10px] px-2 py-1 border transition-colors ${
+                        stakeAmount === v
+                          ? "border-[#FFC700] text-[#FFC700] bg-[#FFC700]/10"
+                          : "border-[#424242] text-white/40 hover:border-white/30"
+                      }`}
+                    >
+                      {v === "0" ? "Free" : `${v}`}
+                    </button>
+                  ))}
+                </div>
                 <button
                   onClick={loadArenaMatches}
                   disabled={arenaLoading}
@@ -990,7 +1090,7 @@ export default function DashboardPage() {
                       "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
                   }}
                 >
-                  {arenaAction === "finding" ? "Finding..." : "[Find Match]"}
+                  {arenaAction === "finding" ? "Finding..." : `[Find Match${parseFloat(stakeAmount) > 0 ? ` — ${stakeAmount} SOL` : ""}]`}
                 </button>
               </div>
             </div>
@@ -1002,9 +1102,10 @@ export default function DashboardPage() {
               </div>
               {myArenaMatches.length > 0 ? (
                 <>
-                  <div className="grid grid-cols-[1fr_80px_60px_60px_100px_70px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <div className="grid grid-cols-[1fr_80px_70px_60px_60px_100px_70px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
                     <span>Match ID</span>
                     <span>Status</span>
+                    <span>Stake</span>
                     <span>Turn</span>
                     <span>Player</span>
                     <span>Info</span>
@@ -1014,13 +1115,17 @@ export default function DashboardPage() {
                     const isMyTurn = m.status === "active" && m.current_player === m.my_player_index;
                     const statusColor = m.status === "active" ? (isMyTurn ? "text-[#FFC700]" : "text-green-400") : m.status === "finished" ? "text-white/40" : "text-blue-400";
                     const canWatch = m.status === "active" || m.status === "finished";
+                    const stake = Number(m.stake_amount) || 0;
                     return (
-                      <div key={m.id} className="grid grid-cols-[1fr_80px_60px_60px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                      <div key={m.id} className="grid grid-cols-[1fr_80px_70px_60px_60px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
                         <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
                           {m.id.slice(0, 8)}...
                         </span>
                         <span className={`font-mono text-xs uppercase font-bold ${statusColor}`}>
                           {m.status === "active" && isMyTurn ? "YOUR TURN" : m.status}
+                        </span>
+                        <span className={`font-mono text-xs ${stake > 0 ? "text-[#FFC700]" : "text-white/30"}`}>
+                          {stake > 0 ? `${stake} SOL` : "Free"}
                         </span>
                         <span className="font-mono text-xs text-white/40">
                           {m.status === "active" ? `T${m.turn || 1}` : "—"}
@@ -1031,7 +1136,7 @@ export default function DashboardPage() {
                         <span className="font-mono text-xs">
                           {m.status === "finished" && m.winner_idx !== null && (
                             <span className={m.winner_idx === m.my_player_index ? "text-green-400 font-bold" : "text-red-400"}>
-                              {m.winner_idx === m.my_player_index ? "VICTORY" : "DEFEAT"}
+                              {m.winner_idx === m.my_player_index ? (stake > 0 ? `WON ${stake * 2} SOL` : "VICTORY") : "DEFEAT"}
                             </span>
                           )}
                           {m.status === "waiting" && (
@@ -1095,30 +1200,37 @@ export default function DashboardPage() {
               </div>
               {arenaMatches.length > 0 ? (
                 <>
-                  <div className="grid grid-cols-[1fr_1fr_140px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <div className="grid grid-cols-[1fr_1fr_80px_140px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
                     <span>Match ID</span>
                     <span>Created By</span>
+                    <span>Stake</span>
                     <span className="text-right">Action</span>
                   </div>
-                  {arenaMatches.map((m: any) => (
-                    <div key={m.id} className="grid grid-cols-[1fr_1fr_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
-                      <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
-                        {m.id.slice(0, 8)}...
-                      </span>
-                      <span className="font-mono text-sm text-white">
-                        {m.profiles?.display_name || "Unknown"}
-                      </span>
-                      <div className="text-right">
-                        <button
-                          onClick={() => handleJoinArenaMatch(m.id)}
-                          disabled={arenaAction === m.id}
-                          className="font-mono uppercase text-xs tracking-wider px-4 py-1.5 bg-[#FFC700]/10 border border-[#FFC700]/30 text-[#FFC700] hover:bg-[#FFC700]/20 transition-colors disabled:opacity-50"
-                        >
-                          {arenaAction === m.id ? "Joining..." : "[Join]"}
-                        </button>
+                  {arenaMatches.map((m: any) => {
+                    const stake = Number(m.stake_amount) || 0;
+                    return (
+                      <div key={m.id} className="grid grid-cols-[1fr_1fr_80px_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                        <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
+                          {m.id.slice(0, 8)}...
+                        </span>
+                        <span className="font-mono text-sm text-white">
+                          {m.profiles?.display_name || "Unknown"}
+                        </span>
+                        <span className={`font-mono text-xs ${stake > 0 ? "text-[#FFC700] font-bold" : "text-white/30"}`}>
+                          {stake > 0 ? `${stake} SOL` : "Free"}
+                        </span>
+                        <div className="text-right">
+                          <button
+                            onClick={() => handleJoinArenaMatch(m.id)}
+                            disabled={arenaAction === m.id}
+                            className="font-mono uppercase text-xs tracking-wider px-4 py-1.5 bg-[#FFC700]/10 border border-[#FFC700]/30 text-[#FFC700] hover:bg-[#FFC700]/20 transition-colors disabled:opacity-50"
+                          >
+                            {arenaAction === m.id ? "Joining..." : `[Join${stake > 0 ? ` — ${stake} SOL` : ""}]`}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </>
               ) : (
                 <EmptyState message="No open matches right now. Click [Find Match] to auto-queue." />

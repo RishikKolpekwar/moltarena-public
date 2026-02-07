@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import { MAP_SIZE } from '../core/constants.js';
 
-// Build full visibility set (all tiles visible — no fog for spectator)
 function allVisible() {
   const visible = new Set();
   for (let x = 0; x < MAP_SIZE; x++) {
@@ -12,7 +11,6 @@ function allVisible() {
   return visible;
 }
 
-// Build a mock gameState object with getTile() for Tile component compatibility
 function buildMockGameState(tiles, mapSize) {
   const grid = Array.from({ length: mapSize }, () =>
     Array.from({ length: mapSize }, () => null)
@@ -32,7 +30,6 @@ function buildMockGameState(tiles, mapSize) {
 }
 
 export const useSpectatorStore = create((set, get) => ({
-  // Rendering state
   tiles: [],
   units: [],
   cities: [],
@@ -46,27 +43,40 @@ export const useSpectatorStore = create((set, get) => ({
   matchId: null,
   scores: [0, 0],
 
-  // Mock gameState for component compatibility
+  // Perspective: 0 = P1 fog, 1 = P2 fog, 'all' = no fog
+  spectatingAs: 'all',
+  yourPlayerIndex: -1,
+
   gameState: { mapSize: MAP_SIZE, getTile: () => null },
 
-  // Always empty — spectator has no interactions
   selectedUnit: null,
   selectedTile: null,
   validMoves: [],
   attackTargets: [],
 
-  // Status
   loading: true,
   error: null,
   connected: false,
 
-  // Polling internals
   _intervalId: null,
+  _matchId: null,
+  _apiToken: null,
+  _supabaseUrl: null,
+  _anonKey: null,
+
+  setPerspective(perspective) {
+    set({ spectatingAs: perspective });
+    // Re-fetch immediately with new perspective
+    const { _matchId, _apiToken, _supabaseUrl, _anonKey } = get();
+    if (_matchId) get().fetchState(_matchId, _apiToken, _supabaseUrl, _anonKey);
+  },
 
   async fetchState(matchId, apiToken, supabaseUrl, anonKey) {
     try {
+      const { spectatingAs } = get();
+      const perspectiveParam = spectatingAs === 'all' ? 'all' : String(spectatingAs);
       const res = await fetch(
-        `${supabaseUrl}/functions/v1/get-match-state?match_id=${matchId}`,
+        `${supabaseUrl}/functions/v1/get-match-state?match_id=${matchId}&perspective=${perspectiveParam}`,
         {
           headers: {
             'x-api-token': apiToken,
@@ -83,7 +93,6 @@ export const useSpectatorStore = create((set, get) => ({
       const tiles = data.visible_tiles || [];
       const units = (data.visible_units || []).filter(u => u.hp > 0);
       const cities = data.visible_cities || [];
-      // Use all_players from the API (has both players' public stats)
       const players = data.all_players || (data.my_player ? [data.my_player] : []);
 
       const vis = new Set();
@@ -102,6 +111,7 @@ export const useSpectatorStore = create((set, get) => ({
         matchStatus: data.status,
         matchId: data.match_id || get().matchId,
         scores: data.scores || [0, 0],
+        yourPlayerIndex: data.your_player_index ?? -1,
         gameState: buildMockGameState(tiles, MAP_SIZE),
         loading: false,
         error: null,
@@ -113,14 +123,11 @@ export const useSpectatorStore = create((set, get) => ({
   },
 
   startPolling(matchId, apiToken, supabaseUrl, anonKey, interval = 2000) {
-    // Initial fetch
+    set({ _matchId: matchId, _apiToken: apiToken, _supabaseUrl: supabaseUrl, _anonKey: anonKey });
     get().fetchState(matchId, apiToken, supabaseUrl, anonKey);
-
-    // Poll
     const id = setInterval(() => {
       get().fetchState(matchId, apiToken, supabaseUrl, anonKey);
     }, interval);
-
     set({ _intervalId: id });
   },
 
