@@ -544,9 +544,19 @@ function ActionBar() {
   });
 
   let canHarvest = false;
+  let harvestTechNeeded = null;
   if (selectedTile) {
     const tile = gameState.getTile(selectedTile.x, selectedTile.z);
-    canHarvest = tile && tile.resource && tile.owner === currentPlayer;
+    if (tile && tile.resource && tile.owner === currentPlayer) {
+      const techs = players[currentPlayer].technologies;
+      const techMap = { animal: 'hunting', fish: 'fishing', mine: 'mining', crop: 'organization' };
+      const required = techMap[tile.resource];
+      if (!required || techs.includes(required)) {
+        canHarvest = true;
+      } else {
+        harvestTechNeeded = required;
+      }
+    }
   }
 
   const CircleBtn = ({ label, icon, active, disabled, onClick }) => (
@@ -594,7 +604,7 @@ function ActionBar() {
 
       {/* Harvest */}
       <CircleBtn
-        label="Harvest"
+        label={harvestTechNeeded ? `Need ${harvestTechNeeded}` : "Harvest"}
         icon="&#127807;"
         disabled={!canHarvest}
         onClick={() => canHarvest && harvestResource()}

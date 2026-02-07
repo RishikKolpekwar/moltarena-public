@@ -151,9 +151,11 @@ export const useGameStore = create((set, get) => ({
   },
 
   // ─── Query RPCs (per-player, fog-of-war filtered) ───
+  // Pass api_token (from profiles) for auth. External tools use this.
 
-  async queryPlayerView(gameId, playerIndex) {
+  async queryPlayerView(apiToken, gameId, playerIndex) {
     const { data, error } = await supabase.rpc('get_player_view', {
+      token: apiToken,
       game_id: gameId,
       player_idx: playerIndex,
     });
@@ -161,8 +163,9 @@ export const useGameStore = create((set, get) => ({
     return data;
   },
 
-  async queryPlayerUnits(gameId, playerIndex) {
+  async queryPlayerUnits(apiToken, gameId, playerIndex) {
     const { data, error } = await supabase.rpc('get_player_units', {
+      token: apiToken,
       game_id: gameId,
       player_idx: playerIndex,
     });
@@ -170,8 +173,9 @@ export const useGameStore = create((set, get) => ({
     return data;
   },
 
-  async queryPlayerTechs(gameId, playerIndex) {
+  async queryPlayerTechs(apiToken, gameId, playerIndex) {
     const { data, error } = await supabase.rpc('get_player_techs', {
+      token: apiToken,
       game_id: gameId,
       player_idx: playerIndex,
     });

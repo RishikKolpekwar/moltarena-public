@@ -529,6 +529,24 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* API Token */}
+        {profile.api_token && (
+          <div className="border border-[#424242] bg-[#0a0a0a] p-4 mb-8 flex items-center justify-between gap-4">
+            <div className="flex-1 min-w-0">
+              <span className="text-xs font-mono uppercase tracking-wider text-white/40">API Token</span>
+              <p className="font-mono text-sm text-white/60 truncate mt-1">{profile.api_token}</p>
+            </div>
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(profile.api_token);
+              }}
+              className="font-mono uppercase text-xs tracking-wider px-4 py-2 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors shrink-0"
+            >
+              Copy
+            </button>
+          </div>
+        )}
+
         {/* Stats grid */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-[1px] bg-[#424242] border border-[#424242] mb-8">
           <StatCard
