@@ -364,10 +364,7 @@ export class ActionHandler {
     let bestScore = -1;
     let bestPlayer = -1;
     for (const player of this.gameState.players) {
-      const cityCount = this.gameState.cities.filter(c => c.owner === player.id).length;
-      const techCount = player.technologies.length;
-      const unitCount = this.gameState.units.filter(u => u.owner === player.id).length;
-      const score = cityCount * 100 + techCount * 50 + unitCount * 10;
+      const score = this.gameState.computeScore(player.id);
       if (score > bestScore) {
         bestScore = score;
         bestPlayer = player.id;

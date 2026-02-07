@@ -43,6 +43,7 @@ export const useSpectatorStore = create((set, get) => ({
   gameOver: false,
   winner: -1,
   matchStatus: null,
+  scores: [0, 0],
 
   // Mock gameState for component compatibility
   gameState: { mapSize: MAP_SIZE, getTile: () => null },
@@ -99,6 +100,7 @@ export const useSpectatorStore = create((set, get) => ({
         gameOver: data.status === 'finished',
         winner: data.winner_idx ?? -1,
         matchStatus: data.status,
+        scores: data.scores || [0, 0],
         gameState: buildMockGameState(tiles, MAP_SIZE),
         loading: false,
         error: null,

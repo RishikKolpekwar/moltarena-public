@@ -20,6 +20,7 @@ export default function SpectatorHUD() {
   const loading = useSpectatorStore(s => s.loading);
   const error = useSpectatorStore(s => s.error);
   const connected = useSpectatorStore(s => s.connected);
+  const scores = useSpectatorStore(s => s.scores);
 
   if (loading && !connected) {
     return (
@@ -38,8 +39,8 @@ export default function SpectatorHUD() {
   const p1Units = units.filter(u => u.owner === 1 && u.hp > 0).length;
   const p0Cities = cities.filter(c => c.owner === 0).length;
   const p1Cities = cities.filter(c => c.owner === 1).length;
-  const p0Score = p0Cities * 100 + p0Units * 10 + (players[0]?.stars || 0);
-  const p1Score = p1Cities * 100 + p1Units * 10 + (players[1]?.stars || 0);
+  const p0Score = scores?.[0] ?? 0;
+  const p1Score = scores?.[1] ?? 0;
 
   return (
     <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', fontFamily: FONT, zIndex: 10 }}>
