@@ -12,17 +12,19 @@ import {
 const DECOR_DX = -0.25;
 const DECOR_DZ = -0.25;
 
-/* ─── Field grass tufts ─── */
+/* ─── Field with grass tufts and small flowers ─── */
 function FieldDecor({ x, h, z }) {
   const tufts = useMemo(() => {
     const seed = Math.abs(Math.sin(x * 127.1 + z * 311.7)) * 10000;
-    const count = 5 + Math.floor(seed % 4);
+    const count = 6 + Math.floor(seed % 5);
     return Array.from({ length: count }, (_, i) => {
       const s = Math.abs(Math.sin(seed + i * 73.3)) * 10000;
       return {
         dx: ((s % 100) / 100 - 0.5) * 0.7,
         dz: (((s * 7) % 100) / 100 - 0.5) * 0.7,
-        scale: 0.6 + ((s * 3) % 100) / 200,
+        scale: 0.7 + ((s * 3) % 100) / 200,
+        isFlower: i < 2, // first 2 are small flowers
+        flowerColor: i === 0 ? 0xffe066 : 0xffaacc,
       };
     });
   }, [x, z]);
@@ -30,26 +32,67 @@ function FieldDecor({ x, h, z }) {
   return (
     <group>
       {tufts.map((t, i) => (
-        <mesh key={i} position={[x + t.dx, h + 0.04 * t.scale, z + t.dz]} castShadow>
-          <coneGeometry args={[0.02 * t.scale, 0.08 * t.scale, 4]} />
-          <meshStandardMaterial color={0x90e040} />
-        </mesh>
+        <group key={i}>
+          <mesh position={[x + t.dx, h + 0.04 * t.scale, z + t.dz]} castShadow>
+            <coneGeometry args={[0.025 * t.scale, 0.09 * t.scale, 4]} />
+            <meshStandardMaterial color={0x7bc040} />
+          </mesh>
+          {t.isFlower && (
+            <mesh position={[x + t.dx, h + 0.09 * t.scale, z + t.dz]}>
+              <sphereGeometry args={[0.018 * t.scale, 5, 4]} />
+              <meshStandardMaterial color={t.flowerColor} />
+            </mesh>
+          )}
+        </group>
       ))}
     </group>
   );
 }
 
 function TreeDecor({ x, h, z }) {
+  // Multiple cherry blossom trees with pink foliage
+  const trees = useMemo(() => {
+    const seed = Math.abs(Math.sin(x * 173.7 + z * 259.3)) * 10000;
+    const count = 2 + Math.floor(seed % 3); // 2-4 trees
+    return Array.from({ length: count }, (_, i) => {
+      const s = Math.abs(Math.sin(seed + i * 91.1)) * 10000;
+      return {
+        dx: ((s % 100) / 100 - 0.5) * 0.55,
+        dz: (((s * 7) % 100) / 100 - 0.5) * 0.55,
+        scale: 0.7 + ((s * 3) % 100) / 250,
+        pinkShade: Math.floor((s * 11) % 3), // 0, 1, or 2
+      };
+    });
+  }, [x, z]);
+
+  const pinks = [0xff85a2, 0xf7a8b8, 0xffb7c5]; // cherry blossom pink shades
+
   return (
     <group>
-      <mesh position={[x + DECOR_DX, h + 0.15, z + DECOR_DZ]} castShadow>
-        <cylinderGeometry args={[0.03, 0.05, 0.25, 6]} />
-        <meshStandardMaterial color={0x5c3d1e} />
-      </mesh>
-      <mesh position={[x + DECOR_DX, h + 0.4, z + DECOR_DZ]} castShadow>
-        <coneGeometry args={[0.16, 0.35, 5]} />
-        <meshStandardMaterial color={0x2d6a1e} />
-      </mesh>
+      {trees.map((t, i) => (
+        <group key={i}>
+          {/* Trunk */}
+          <mesh position={[x + t.dx, h + 0.1 * t.scale, z + t.dz]} castShadow>
+            <cylinderGeometry args={[0.02 * t.scale, 0.04 * t.scale, 0.2 * t.scale, 5]} />
+            <meshStandardMaterial color={0x5c3d1e} roughness={0.9} />
+          </mesh>
+          {/* Main pink canopy - rounded */}
+          <mesh position={[x + t.dx, h + 0.28 * t.scale, z + t.dz]} castShadow>
+            <sphereGeometry args={[0.14 * t.scale, 6, 5]} />
+            <meshStandardMaterial color={pinks[t.pinkShade]} roughness={0.7} />
+          </mesh>
+          {/* Secondary canopy cluster */}
+          <mesh position={[x + t.dx + 0.06 * t.scale, h + 0.34 * t.scale, z + t.dz - 0.04 * t.scale]} castShadow>
+            <sphereGeometry args={[0.1 * t.scale, 5, 4]} />
+            <meshStandardMaterial color={pinks[(t.pinkShade + 1) % 3]} roughness={0.65} />
+          </mesh>
+          {/* Small top cluster */}
+          <mesh position={[x + t.dx - 0.03 * t.scale, h + 0.38 * t.scale, z + t.dz + 0.03 * t.scale]}>
+            <sphereGeometry args={[0.07 * t.scale, 5, 4]} />
+            <meshStandardMaterial color={pinks[(t.pinkShade + 2) % 3]} roughness={0.6} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }
@@ -96,23 +139,34 @@ function MountainDecor({ x, h, z }) {
 function WaterDecor({ x, h, z, isShallow }) {
   const waves = useMemo(() => {
     const seed = Math.abs(Math.sin(x * 91.3 + z * 187.1)) * 10000;
-    return Array.from({ length: isShallow ? 2 : 3 }, (_, i) => {
+    return Array.from({ length: isShallow ? 3 : 4 }, (_, i) => {
       const s = Math.abs(Math.sin(seed + i * 47.7)) * 10000;
       return {
-        dx: ((s % 100) / 100 - 0.5) * 0.5,
-        dz: (((s * 11) % 100) / 100 - 0.5) * 0.5,
+        dx: ((s % 100) / 100 - 0.5) * 0.55,
+        dz: (((s * 11) % 100) / 100 - 0.5) * 0.55,
+        size: 0.04 + ((s * 3) % 100) / 2000,
       };
     });
   }, [x, z, isShallow]);
 
   return (
     <group>
+      {/* Wave rings */}
       {waves.map((w, i) => (
-        <mesh key={i} position={[x + w.dx, h + 0.01, z + w.dz]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[0.04, 0.06, 8]} />
-          <meshStandardMaterial color={isShallow ? 0x7ec8ff : 0x4aa0e8} transparent opacity={0.4} />
+        <mesh key={i} position={[x + w.dx, h + 0.012, z + w.dz]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[w.size, w.size + 0.02, 10]} />
+          <meshStandardMaterial color={isShallow ? 0x7ec8ff : 0x4aa0e8} transparent opacity={0.35} />
         </mesh>
       ))}
+      {/* Water surface sheen */}
+      <mesh position={[x, h + 0.008, z]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.4, 8]} />
+        <meshStandardMaterial
+          color={isShallow ? 0x6cc4f0 : 0x3a9ad9}
+          transparent opacity={0.15}
+          metalness={0.3} roughness={0.2}
+        />
+      </mesh>
     </group>
   );
 }
@@ -191,10 +245,28 @@ function CityDecor({ x, h, z, owner }) {
 
 function VillageDecor({ x, h, z }) {
   return (
-    <mesh position={[x + DECOR_DX, h + 0.065, z + DECOR_DZ]} castShadow>
-      <boxGeometry args={[0.15, 0.13, 0.15]} />
-      <meshStandardMaterial color={0xb8860b} />
-    </mesh>
+    <group>
+      {/* Hut base */}
+      <mesh position={[x + DECOR_DX, h + 0.06, z + DECOR_DZ]} castShadow>
+        <boxGeometry args={[0.18, 0.12, 0.18]} />
+        <meshStandardMaterial color={0xd4a574} roughness={0.9} />
+      </mesh>
+      {/* Thatched roof */}
+      <mesh position={[x + DECOR_DX, h + 0.16, z + DECOR_DZ]} rotation={[0, Math.PI / 4, 0]} castShadow>
+        <coneGeometry args={[0.16, 0.12, 4]} />
+        <meshStandardMaterial color={0x8b6914} roughness={0.95} />
+      </mesh>
+      {/* Door */}
+      <mesh position={[x + DECOR_DX, h + 0.04, z + DECOR_DZ + 0.091]}>
+        <boxGeometry args={[0.06, 0.08, 0.005]} />
+        <meshStandardMaterial color={0x5c3d1e} />
+      </mesh>
+      {/* Smoke wisp (small sphere) */}
+      <mesh position={[x + DECOR_DX + 0.02, h + 0.26, z + DECOR_DZ]}>
+        <sphereGeometry args={[0.025, 5, 4]} />
+        <meshStandardMaterial color={0xcccccc} transparent opacity={0.4} />
+      </mesh>
+    </group>
   );
 }
 

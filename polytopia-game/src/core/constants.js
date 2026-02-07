@@ -18,7 +18,7 @@ export const TERRAIN = {
 // Terrain colors
 export const TERRAIN_COLORS = {
   [TERRAIN.FIELD]: 0x7ec850,
-  [TERRAIN.FOREST]: 0x3a7d32,
+  [TERRAIN.FOREST]: 0x4a8d3a,
   [TERRAIN.MOUNTAIN]: 0x8b8b8b,
   [TERRAIN.WATER]: 0x2e86de,
   [TERRAIN.SHALLOW_WATER]: 0x54a0ff,

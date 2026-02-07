@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react';
+import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { TILE_SPACING, MAP_SIZE } from '../core/constants.js';
 import { useSpectatorStore } from '../store/spectatorStore.js';
@@ -26,35 +27,134 @@ function Starfield({ count = 2000 }) {
   );
 }
 
-function FogCloud({ x, z, mapOffset }) {
-  const ref = useRef();
-  const px = x * TILE_SPACING - mapOffset + TILE_SPACING / 2;
-  const pz = z * TILE_SPACING - mapOffset + TILE_SPACING / 2;
-  const seed = x * 31 + z * 17;
-  const yOff = 0.3 + (seed % 5) * 0.05;
-  const rot = (seed % 6) * (Math.PI / 3);
+/* ─── Polytopia-style low-poly triangulated cloud surface ─── */
+function FogCloudSurface({ fogTiles, mapOffset }) {
+  const geometry = useMemo(() => {
+    if (fogTiles.length === 0) return null;
 
+    const fogSet = new Set(fogTiles.map(t => `${t.x},${t.z}`));
+    const verts = [];
+    const indices = [];
+    const colors = [];
+    const vertMap = new Map();
+
+    const hash = (x, z) => {
+      let h = (x * 374761393 + z * 668265263) ^ 0x5bd1e995;
+      h = Math.abs(h) / 2147483647;
+      return h;
+    };
+
+    const addVert = (x, y, z, r, g, b) => {
+      const key = `${x.toFixed(3)},${z.toFixed(3)}`;
+      if (vertMap.has(key)) return vertMap.get(key);
+      const idx = verts.length / 3;
+      verts.push(x, y, z);
+      colors.push(r, g, b);
+      vertMap.set(key, idx);
+      return idx;
+    };
+
+    const baseY = 0.25;
+
+    for (const { x, z } of fogTiles) {
+      const px = x * TILE_SPACING - mapOffset + TILE_SPACING / 2;
+      const pz = z * TILE_SPACING - mapOffset + TILE_SPACING / 2;
+      const half = TILE_SPACING / 2;
+
+      const hCenter = baseY + hash(x, z) * 0.18 + 0.05;
+      const hTL = baseY + hash(x - 1, z - 1) * 0.15;
+      const hTR = baseY + hash(x + 1, z - 1) * 0.15;
+      const hBL = baseY + hash(x - 1, z + 1) * 0.15;
+      const hBR = baseY + hash(x + 1, z + 1) * 0.15;
+
+      const cv = hash(x * 3, z * 7);
+      const shade = 0.78 + cv * 0.22;
+      const blueShift = cv * 0.06;
+      const r = shade - blueShift * 0.5;
+      const g = shade - blueShift * 0.3;
+      const b = Math.min(1.0, shade + blueShift);
+
+      const cv2 = hash(x * 7 + 3, z * 3 + 5);
+      const shade2 = 0.72 + cv2 * 0.22;
+      const r2 = shade2 - blueShift * 0.3;
+      const g2 = shade2 - blueShift * 0.2;
+      const b2 = Math.min(1.0, shade2 + blueShift * 1.2);
+
+      const tl = addVert(px - half, hTL, pz - half, r2, g2, b2);
+      const tr = addVert(px + half, hTR, pz - half, r, g, b);
+      const bl = addVert(px - half, hBL, pz + half, r, g, b);
+      const br = addVert(px + half, hBR, pz + half, r2, g2, b2);
+      const ct = addVert(px, hCenter, pz, shade, shade, Math.min(1.0, shade + 0.04));
+
+      indices.push(tl, tr, ct);
+      indices.push(tr, br, ct);
+      indices.push(br, bl, ct);
+      indices.push(bl, tl, ct);
+    }
+
+    for (const { x, z } of fogTiles) {
+      const px = x * TILE_SPACING - mapOffset + TILE_SPACING / 2;
+      const pz = z * TILE_SPACING - mapOffset + TILE_SPACING / 2;
+      const half = TILE_SPACING / 2;
+
+      const dirs = [
+        { dx: 0, dz: -1, corners: [[px - half, pz - half], [px + half, pz - half]] },
+        { dx: 0, dz: 1, corners: [[px + half, pz + half], [px - half, pz + half]] },
+        { dx: -1, dz: 0, corners: [[px - half, pz + half], [px - half, pz - half]] },
+        { dx: 1, dz: 0, corners: [[px + half, pz - half], [px + half, pz + half]] },
+      ];
+
+      for (const { dx, dz, corners } of dirs) {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (!fogSet.has(`${nx},${nz}`)) {
+          const [[ax, az], [bx, bz]] = corners;
+          const topA = vertMap.get(`${ax.toFixed(3)},${az.toFixed(3)}`);
+          const topB = vertMap.get(`${bx.toFixed(3)},${bz.toFixed(3)}`);
+          if (topA !== undefined && topB !== undefined) {
+            const dropY = -0.3;
+            const midX = (ax + bx) / 2;
+            const midZ = (az + bz) / 2;
+            const cv = hash(nx * 5, nz * 11);
+            const s = 0.65 + cv * 0.15;
+            const botMid = addVert(midX + (dx * 0.15), dropY + cv * 0.1, midZ + (dz * 0.15), s, s, Math.min(1.0, s + 0.08));
+            const botA = addVert(ax + (dx * 0.05), dropY + 0.08, az + (dz * 0.05), s * 0.95, s * 0.95, Math.min(1.0, s + 0.05));
+            const botB = addVert(bx + (dx * 0.05), dropY + 0.08, bz + (dz * 0.05), s * 0.95, s * 0.95, Math.min(1.0, s + 0.05));
+            indices.push(topA, topB, botMid);
+            indices.push(topA, botMid, botA);
+            indices.push(topB, botB, botMid);
+          }
+        }
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }, [fogTiles, mapOffset]);
+
+  const meshRef = useRef();
   useFrame(() => {
-    if (ref.current) {
-      ref.current.position.y = yOff + Math.sin(Date.now() * 0.001 + seed) * 0.05;
+    if (meshRef.current) {
+      meshRef.current.position.y = Math.sin(Date.now() * 0.0005) * 0.02;
     }
   });
 
+  if (!geometry) return null;
+
   return (
-    <group ref={ref} position={[px, yOff, pz]} rotation={[0, rot, 0]}>
-      <mesh>
-        <octahedronGeometry args={[0.35, 0]} />
-        <meshStandardMaterial color={0xc8d8e8} transparent opacity={0.75} roughness={0.3} metalness={0.1} />
-      </mesh>
-      <mesh position={[0.15, 0.1, 0.1]} rotation={[0.3, 0.5, 0]}>
-        <tetrahedronGeometry args={[0.25, 0]} />
-        <meshStandardMaterial color={0xdbe8f0} transparent opacity={0.6} roughness={0.3} />
-      </mesh>
-      <mesh position={[-0.12, -0.05, -0.1]} rotation={[0.2, -0.3, 0.1]}>
-        <tetrahedronGeometry args={[0.2, 0]} />
-        <meshStandardMaterial color={0xe0eaf2} transparent opacity={0.55} roughness={0.3} />
-      </mesh>
-    </group>
+    <mesh ref={meshRef} geometry={geometry}>
+      <meshStandardMaterial
+        vertexColors
+        flatShading
+        roughness={0.6}
+        metalness={0.05}
+        side={THREE.DoubleSide}
+      />
+    </mesh>
   );
 }
 
@@ -109,9 +209,7 @@ export default function SpectatorScene() {
         />
       ))}
 
-      {fogTiles.map(({ x, z }) => (
-        <FogCloud key={`fog-${x}-${z}`} x={x} z={z} mapOffset={mapOffset} />
-      ))}
+      <FogCloudSurface fogTiles={fogTiles} mapOffset={mapOffset} />
 
       {visibleUnits.map((unit) => (
         <UnitModel
