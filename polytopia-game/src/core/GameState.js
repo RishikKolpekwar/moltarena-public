@@ -227,4 +227,81 @@ export class GameState {
     score += p.stars;
     return score;
   }
+
+  // ─── Persistence ───
+
+  serialize() {
+    return {
+      mapSize: this.mapSize,
+      turn: this.turn,
+      maxTurns: this.maxTurns,
+      currentPlayer: this.currentPlayer,
+      numPlayers: this.numPlayers,
+      players: this.players.map(p => ({
+        id: p.id,
+        stars: p.stars,
+        starsPerTurn: p.starsPerTurn,
+        cities: [...p.cities],
+        units: [...p.units],
+        technologies: [...p.technologies],
+        alive: p.alive,
+      })),
+      tiles: this.tiles.map(t => ({
+        x: t.x,
+        z: t.z,
+        terrain: t.terrain,
+        resource: t.resource,
+        building: t.building,
+        owner: t.owner,
+      })),
+      units: this.units.map(u => ({
+        id: u.id,
+        type: u.type,
+        owner: u.owner,
+        x: u.x,
+        z: u.z,
+        hp: u.hp,
+        maxHp: u.maxHp,
+        moved: u.moved,
+        attacked: u.attacked,
+        veteran: u.veteran,
+        fortified: u.fortified,
+        wasIdle: u.wasIdle,
+      })),
+      cities: this.cities.map(c => ({
+        x: c.x,
+        z: c.z,
+        owner: c.owner,
+        level: c.level,
+        population: c.population,
+        maxPopulation: c.maxPopulation,
+        isCapital: c.isCapital,
+        walls: c.walls,
+      })),
+    };
+  }
+
+  static deserialize(data) {
+    const gs = Object.create(GameState.prototype);
+
+    gs.mapSize = data.mapSize;
+    gs.turn = data.turn;
+    gs.maxTurns = data.maxTurns;
+    gs.currentPlayer = data.currentPlayer;
+    gs.numPlayers = data.numPlayers;
+    gs.players = data.players;
+    gs.tiles = data.tiles;
+    gs.units = data.units;
+    gs.cities = data.cities;
+
+    // Rebuild grid[][] from tiles for O(1) lookups
+    gs.grid = Array.from({ length: gs.mapSize }, () =>
+      Array.from({ length: gs.mapSize }, () => null)
+    );
+    for (const tile of gs.tiles) {
+      gs.grid[tile.x][tile.z] = tile;
+    }
+
+    return gs;
+  }
 }

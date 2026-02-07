@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { GameState } from '../core/GameState.js';
 import { ActionHandler } from '../game/ActionHandler.js';
 import { INTERACTION } from '../core/constants.js';
+import { supabase } from '../lib/supabase.js';
 
 const gameState = new GameState(2);
 const actionHandler = new ActionHandler(gameState);
@@ -37,6 +38,9 @@ export const useGameStore = create((set, get) => ({
   turnFlash: null,
   techTreeOpen: false,
 
+  // Persistence
+  currentGameId: null,
+
   // Sync from gameState into reactive state
   sync() {
     const gs = get().gameState;
@@ -54,6 +58,113 @@ export const useGameStore = create((set, get) => ({
       visibility: gs.computeVisibility(gs.currentPlayer),
       score: gs.computeScore(gs.currentPlayer),
     });
+  },
+
+  // ─── Persistence ───
+
+  async saveGame(gameId = null) {
+    const { gameState: gs, actions: ah } = get();
+
+    const payload = {
+      gameState: gs.serialize(),
+      actionHandler: {
+        gameOver: ah.gameOver,
+        winner: ah.winner,
+        log: [...ah.log],
+        nextUnitId: ah.nextUnitId,
+      },
+    };
+
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      console.warn('[Save] No authenticated user, skipping save');
+      return null;
+    }
+
+    const row = {
+      player_id: user.id,
+      state: payload,
+      turn: gs.turn,
+      current_player: gs.currentPlayer,
+      game_over: ah.gameOver,
+      winner: ah.winner >= 0 ? ah.winner : null,
+    };
+
+    if (gameId) {
+      row.id = gameId;
+    }
+
+    const { data, error } = await supabase
+      .from('game_states')
+      .upsert(row, { onConflict: 'id' })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('[Save] Error:', error);
+      return null;
+    }
+
+    set({ currentGameId: data.id });
+    console.log(`[Save] Game saved: ${data.id} (turn ${gs.turn})`);
+    return data.id;
+  },
+
+  async loadGame(gameId) {
+    const { data, error } = await supabase
+      .from('game_states')
+      .select('*')
+      .eq('id', gameId)
+      .single();
+
+    if (error || !data) {
+      console.error('[Load] Error:', error);
+      return false;
+    }
+
+    const { gameState: gsData, actionHandler: ahData } = data.state;
+
+    // Reconstruct GameState (rebuilds grid[][] internally)
+    const newGs = GameState.deserialize(gsData);
+
+    // Construct fresh ActionHandler, then restore state fields
+    const newAh = new ActionHandler(newGs);
+    newAh.gameOver = ahData.gameOver;
+    newAh.winner = ahData.winner;
+    newAh.log = ahData.log;
+    newAh.nextUnitId = ahData.nextUnitId;
+
+    // Recalc stars per turn for all players
+    for (let i = 0; i < newGs.numPlayers; i++) {
+      newAh.recalcStarsPerTurn(i);
+    }
+
+    set({
+      gameState: newGs,
+      actions: newAh,
+      currentGameId: gameId,
+    });
+
+    get().sync();
+    console.log(`[Load] Game loaded: ${gameId} (turn ${newGs.turn})`);
+    return true;
+  },
+
+  newGame() {
+    const newGs = new GameState(2);
+    const newAh = new ActionHandler(newGs);
+    newAh.recalcStarsPerTurn(0);
+    newAh.recalcStarsPerTurn(1);
+
+    set({
+      gameState: newGs,
+      actions: newAh,
+      currentGameId: null,
+    });
+
+    get().sync();
+    get().deselect();
+    console.log('[Game] New game started');
   },
 
   // --- Actions ---
@@ -125,6 +236,7 @@ export const useGameStore = create((set, get) => ({
       get().sync();
       get().deselect();
     }
+    get().saveGame(get().currentGameId);
   },
 
   attackTarget(x, z) {
@@ -134,6 +246,7 @@ export const useGameStore = create((set, get) => ({
     ah.attackUnit(selectedUnit, x, z);
     get().sync();
     get().deselect();
+    get().saveGame(get().currentGameId);
   },
 
   trainUnit(unitType) {
@@ -149,6 +262,7 @@ export const useGameStore = create((set, get) => ({
     ah.trainUnit(city, unitType);
     get().sync();
     set({ openMenu: null });
+    get().saveGame(get().currentGameId);
   },
 
   researchTech(techKey) {
@@ -156,6 +270,7 @@ export const useGameStore = create((set, get) => ({
     ah.researchTech(gs.currentPlayer, techKey);
     get().sync();
     set({ openMenu: null });
+    get().saveGame(get().currentGameId);
   },
 
   harvestResource() {
@@ -163,6 +278,7 @@ export const useGameStore = create((set, get) => ({
     if (!selectedTile) return;
     ah.harvestResource(selectedTile.x, selectedTile.z, gs.currentPlayer);
     get().sync();
+    get().saveGame(get().currentGameId);
   },
 
   endTurn() {
@@ -175,12 +291,14 @@ export const useGameStore = create((set, get) => ({
 
     if (ah.gameOver || !continueGame) {
       set({ gameOver: true, winner: ah.winner });
+      get().saveGame(get().currentGameId);
       return;
     }
 
     // Flash turn transition
     set({ turnFlash: gs.currentPlayer });
     setTimeout(() => set({ turnFlash: null }), 1200);
+    get().saveGame(get().currentGameId);
   },
 
   setOpenMenu(menu) {

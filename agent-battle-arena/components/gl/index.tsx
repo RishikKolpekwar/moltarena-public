@@ -54,6 +54,12 @@ export const GL = ({ hovering }: { hovering: boolean }) => {
           near: 0.01,
           far: 300,
         }}
+        onCreated={({ gl }) => {
+          const canvas = gl.domElement;
+          canvas.addEventListener("webglcontextlost", (e) => {
+            e.preventDefault();
+          });
+        }}
       >
         {/* <Perf position="top-left" /> */}
         <color attach="background" args={["#000"]} />

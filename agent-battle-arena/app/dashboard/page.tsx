@@ -7,11 +7,14 @@ import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { createClient } from "@/lib/supabase";
 import {
-  signInWithWallet,
-  signInWithGoogle,
+  linkWallet,
   signInWithEmail,
   signUpWithEmail,
   signOut,
+  getProfileData,
+  updateProfile,
+  getMatches,
+  getTransactions,
 } from "@/lib/auth";
 import { Logo } from "@/components/logo";
 import {
@@ -24,35 +27,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-// Mock data for demo (replace with real data from Supabase)
-const MOCK_WINNINGS_DATA = [
-  { date: "Jan 1", winnings: 0, deposited: 50 },
-  { date: "Jan 8", winnings: 12, deposited: 50 },
-  { date: "Jan 15", winnings: 45, deposited: 100 },
-  { date: "Jan 22", winnings: 38, deposited: 100 },
-  { date: "Jan 29", winnings: 92, deposited: 150 },
-  { date: "Feb 5", winnings: 156, deposited: 200 },
-  { date: "Feb 12", winnings: 134, deposited: 200 },
-  { date: "Feb 19", winnings: 210, deposited: 250 },
-  { date: "Feb 26", winnings: 287, deposited: 250 },
-  { date: "Mar 5", winnings: 345, deposited: 300 },
-];
-
-const MOCK_MATCHES = [
-  { id: "1", opponent_name: "Agent_Fury", result: "win", winnings: 48, stake_amount: 25, strategy: "Aggressive Rush", created_at: "2026-02-06T12:00:00Z" },
-  { id: "2", opponent_name: "DeepStrat_v2", result: "loss", winnings: 0, stake_amount: 50, strategy: "Balanced Opener", created_at: "2026-02-05T18:30:00Z" },
-  { id: "3", opponent_name: "NeuralConqueror", result: "win", winnings: 95, stake_amount: 50, strategy: "Defensive Turtle", created_at: "2026-02-04T09:15:00Z" },
-  { id: "4", opponent_name: "PolyBot_3000", result: "win", winnings: 190, stake_amount: 100, strategy: "Aggressive Rush", created_at: "2026-02-03T14:45:00Z" },
-  { id: "5", opponent_name: "Agent_Fury", result: "loss", winnings: 0, stake_amount: 25, strategy: "Balanced Opener", created_at: "2026-02-02T20:00:00Z" },
-];
-
-const MOCK_TRANSACTIONS = [
-  { id: "1", type: "deposit", amount: 100, created_at: "2026-02-01T10:00:00Z" },
-  { id: "2", type: "stake", amount: -25, created_at: "2026-02-02T20:00:00Z" },
-  { id: "3", type: "winnings", amount: 48, created_at: "2026-02-06T12:00:00Z" },
-  { id: "4", type: "stake", amount: -50, created_at: "2026-02-05T18:30:00Z" },
-  { id: "5", type: "deposit", amount: 200, created_at: "2026-02-04T08:00:00Z" },
-];
+// ─── Helper components ───
 
 function StatCard({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: boolean }) {
   return (
@@ -71,73 +46,170 @@ function CustomTooltip({ active, payload, label }: any) {
       <p className="text-white/60 mb-1">{label}</p>
       {payload.map((p: any, i: number) => (
         <p key={i} style={{ color: p.color }}>
-          {p.name}: ${p.value}
+          {p.name}: {p.value} SOL
         </p>
       ))}
     </div>
   );
 }
 
+function EmptyState({ message }: { message: string }) {
+  return (
+    <div className="p-12 text-center">
+      <p className="font-mono text-white/30 text-sm">{message}</p>
+    </div>
+  );
+}
+
+// Build cumulative chart data from transactions
+function buildChartData(txs: any[]) {
+  if (!txs.length) return [];
+
+  // Sort oldest first
+  const sorted = [...txs].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+  // Group by week
+  const weeks: Record<string, { deposited: number; winnings: number }> = {};
+  let cumDeposited = 0;
+  let cumWinnings = 0;
+
+  for (const tx of sorted) {
+    const d = new Date(tx.created_at);
+    const weekStart = new Date(d);
+    weekStart.setDate(d.getDate() - d.getDay());
+    const key = weekStart.toISOString().slice(0, 10);
+
+    if (!weeks[key]) weeks[key] = { deposited: cumDeposited, winnings: cumWinnings };
+
+    const amount = Number(tx.amount) || 0;
+    if (tx.type === "deposit") cumDeposited += amount;
+    else if (tx.type === "winnings") cumWinnings += amount;
+
+    weeks[key] = { deposited: cumDeposited, winnings: cumWinnings };
+  }
+
+  return Object.entries(weeks).map(([date, vals]) => ({
+    date: new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+    deposited: Number(vals.deposited.toFixed(4)),
+    winnings: Number(vals.winnings.toFixed(4)),
+  }));
+}
+
 const NETWORK_LABEL = process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet";
+
+// ─── Main component ───
 
 export default function DashboardPage() {
   const { publicKey, connected, disconnect: walletDisconnect } = useWallet();
   const { setVisible } = useWalletModal();
   const { connection } = useConnection();
 
+  // Auth state
   const [user, setUser] = useState<any>(null);
-  const [solBalance, setSolBalance] = useState<number | null>(null);
-  const [depositAmount, setDepositAmount] = useState("");
-  const [showDeposit, setShowDeposit] = useState(false);
-  const [tab, setTab] = useState<"overview" | "matches" | "transactions">("overview");
+  const [sessionChecked, setSessionChecked] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [emailInput, setEmailInput] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
-  const [initialCheckDone, setInitialCheckDone] = useState(false);
+
+  // Profile / onboarding
+  const [profile, setProfile] = useState<any>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [displayNameInput, setDisplayNameInput] = useState("");
+  const [onboardingSaving, setOnboardingSaving] = useState(false);
+
+  // Dashboard data
+  const [matches, setMatches] = useState<any[]>([]);
+  const [transactions, setTransactions] = useState<any[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [solBalance, setSolBalance] = useState<number | null>(null);
+  const [depositAmount, setDepositAmount] = useState("");
+  const [showDeposit, setShowDeposit] = useState(false);
+  const [tab, setTab] = useState<"overview" | "matches" | "transactions">("overview");
 
   const walletAddress = publicKey?.toBase58() || null;
   const shortAddress = walletAddress
     ? `${walletAddress.slice(0, 4)}...${walletAddress.slice(-4)}`
     : null;
 
-  // Check existing Supabase session on mount
+  // ─── Auth effects ───
+
+  // Check existing session on mount (must complete before wallet auth fires)
   useEffect(() => {
     const supabase = createClient();
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) setUser(user);
-      setInitialCheckDone(true);
+    }).finally(() => {
+      setSessionChecked(true);
     });
   }, []);
 
-  // Sign into Supabase when wallet connects
+  // Link wallet to profile when Phantom connects (user already authed)
+  const [walletLinking, setWalletLinking] = useState(false);
   useEffect(() => {
-    if (!walletAddress || user) return;
-
+    if (!user || !walletAddress || !profile) return;
+    if (profile.wallet_address === walletAddress) return;
     let cancelled = false;
-    async function authenticate() {
-      setAuthLoading(true);
-      setAuthError(null);
+    async function link() {
+      setWalletLinking(true);
       try {
-        const authData = await signInWithWallet(walletAddress!);
-        if (!cancelled) setUser(authData?.user || null);
-      } catch (err: any) {
-        console.error("Auth error:", err);
-        if (!cancelled) setAuthError(err?.message || "Wallet auth failed");
+        const updated = await linkWallet(walletAddress!);
+        if (!cancelled) setProfile(updated);
+      } catch (err) {
+        console.error("Wallet link error:", err);
       } finally {
-        if (!cancelled) setAuthLoading(false);
+        if (!cancelled) setWalletLinking(false);
       }
     }
-    authenticate();
-
+    link();
     return () => { cancelled = true; };
-  }, [walletAddress, user]);
+  }, [user, walletAddress, profile]);
+
+  // Fetch profile when user is set
+  useEffect(() => {
+    if (!user) { setProfile(null); return; }
+    let cancelled = false;
+    async function load() {
+      setProfileLoading(true);
+      try {
+        const p = await getProfileData();
+        if (!cancelled) setProfile(p);
+      } catch (err) {
+        console.error("Profile fetch error:", err);
+      } finally {
+        if (!cancelled) setProfileLoading(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [user]);
+
+  // Fetch dashboard data when profile is loaded and has display_name
+  useEffect(() => {
+    if (!profile?.display_name) return;
+    let cancelled = false;
+    async function loadData() {
+      setDataLoading(true);
+      try {
+        const [m, t] = await Promise.all([getMatches(), getTransactions()]);
+        if (!cancelled) {
+          setMatches(m);
+          setTransactions(t);
+        }
+      } catch (err) {
+        console.error("Data fetch error:", err);
+      } finally {
+        if (!cancelled) setDataLoading(false);
+      }
+    }
+    loadData();
+    return () => { cancelled = true; };
+  }, [profile?.display_name]);
 
   // Fetch SOL balance
   useEffect(() => {
     if (!publicKey || !connection) return;
-
     let cancelled = false;
     async function fetchBalance() {
       try {
@@ -148,25 +220,15 @@ export default function DashboardPage() {
       }
     }
     fetchBalance();
-
     const interval = setInterval(fetchBalance, 30000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [publicKey, connection]);
 
-  const handleConnect = useCallback(() => {
+  // ─── Handlers ───
+
+  const handleConnectWallet = useCallback(() => {
     setVisible(true);
   }, [setVisible]);
-
-  const handleGoogleAuth = useCallback(async () => {
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      await signInWithGoogle();
-    } catch (err: any) {
-      setAuthError(err?.message || "Google sign-in failed");
-      setAuthLoading(false);
-    }
-  }, []);
 
   const handleEmailAuth = useCallback(async () => {
     if (!emailInput || !passwordInput) {
@@ -190,18 +252,39 @@ export default function DashboardPage() {
         setUser(data?.user || null);
       }
     } catch (err: any) {
-      setAuthError(err?.message || "Authentication failed");
+      const msg = err?.message || "Authentication failed";
+      if (msg.toLowerCase().includes("rate limit")) {
+        setAuthError("Too many attempts. Please wait a minute and try again.");
+      } else {
+        setAuthError(msg);
+      }
     } finally {
       setAuthLoading(false);
     }
   }, [emailInput, passwordInput, authMode]);
+
+  const handleOnboardingSubmit = useCallback(async () => {
+    if (!displayNameInput.trim()) return;
+    setOnboardingSaving(true);
+    try {
+      const updated = await updateProfile(displayNameInput.trim());
+      setProfile(updated);
+    } catch (err: any) {
+      console.error("Onboarding error:", err);
+    } finally {
+      setOnboardingSaving(false);
+    }
+  }, [displayNameInput]);
 
   const handleDisconnect = useCallback(async () => {
     try {
       await walletDisconnect();
       await signOut();
       setUser(null);
+      setProfile(null);
       setSolBalance(null);
+      setMatches([]);
+      setTransactions([]);
     } catch (err) {
       console.error("Disconnect error:", err);
     }
@@ -215,9 +298,20 @@ export default function DashboardPage() {
     setShowDeposit(false);
   }, [depositAmount]);
 
-  const isAuthed = connected || !!user;
+  const isAuthed = !!user;
 
-  // Not authenticated state
+  // ─── Wait for session check before rendering auth screen ───
+
+  if (!sessionChecked) {
+    return (
+      <div className="min-h-screen bg-black flex items-center justify-center">
+        <p className="font-mono text-white/40 text-sm">Loading...</p>
+      </div>
+    );
+  }
+
+  // ─── STATE A: Not authenticated ───
+
   if (!isAuthed) {
     return (
       <div className="min-h-screen bg-black flex flex-col items-center justify-center px-4">
@@ -226,7 +320,7 @@ export default function DashboardPage() {
           Sign In to MoltArena
         </h1>
         <p className="text-white/40 font-mono text-sm mb-8 text-center max-w-md">
-          Connect your wallet or sign in to access the dashboard, manage agents, and track winnings.
+          Sign in to access the dashboard, manage agents, and track winnings.
         </p>
 
         {authError && (
@@ -236,42 +330,6 @@ export default function DashboardPage() {
         )}
 
         <div className="flex flex-col gap-3 w-full max-w-sm">
-          {/* Phantom wallet */}
-          <button
-            onClick={handleConnect}
-            disabled={authLoading}
-            className="w-full font-mono uppercase text-sm tracking-wider px-6 py-4 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200 disabled:opacity-50"
-            style={{
-              clipPath:
-                "polygon(10px 0%, calc(100% - 10px) 0%, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0% calc(100% - 10px), 0% 10px)",
-            }}
-          >
-            [Connect Phantom]
-          </button>
-
-          {/* Google */}
-          <button
-            onClick={handleGoogleAuth}
-            disabled={authLoading}
-            className="w-full font-mono text-sm tracking-wider px-6 py-4 border border-[#424242] bg-[#0a0a0a] text-white hover:border-white/30 hover:bg-[#111] transition-all duration-200 disabled:opacity-50 flex items-center justify-center gap-3"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24">
-              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4" />
-              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
-              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
-            </svg>
-            Continue with Google
-          </button>
-
-          {/* Divider */}
-          <div className="flex items-center gap-4 my-2">
-            <div className="h-px bg-[#424242] flex-1" />
-            <span className="font-mono text-xs text-white/30 uppercase">or</span>
-            <div className="h-px bg-[#424242] flex-1" />
-          </div>
-
-          {/* Email/Password */}
           <input
             type="email"
             value={emailInput}
@@ -309,44 +367,132 @@ export default function DashboardPage() {
     );
   }
 
-  // Connected dashboard
+  // ─── Loading profile ───
+
+  if (profileLoading || !profile) {
+    return (
+      <div className="min-h-screen bg-black flex items-center justify-center">
+        <p className="font-mono text-white/40 text-sm">Loading profile...</p>
+      </div>
+    );
+  }
+
+  // ─── STATE B: Onboarding (no display_name) ───
+
+  if (!profile.display_name) {
+    return (
+      <div className="min-h-screen bg-black flex flex-col items-center justify-center px-4">
+        <Logo className="w-[180px] mb-10 opacity-60" />
+        <h1 className="text-3xl md:text-4xl font-mono font-bold text-white mb-3 text-center">
+          Welcome to MoltArena
+        </h1>
+        <p className="text-white/40 font-mono text-sm mb-8 text-center max-w-md">
+          Set up your profile to get started. Choose a display name that will be visible to other players.
+        </p>
+
+        <div className="flex flex-col gap-4 w-full max-w-sm">
+          <div>
+            <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">
+              Display Name
+            </label>
+            <input
+              type="text"
+              value={displayNameInput}
+              onChange={(e) => setDisplayNameInput(e.target.value)}
+              placeholder="Enter your name"
+              onKeyDown={(e) => e.key === "Enter" && handleOnboardingSubmit()}
+              maxLength={30}
+              className="w-full bg-[#0a0a0a] border border-[#424242] text-white font-mono text-lg px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20"
+            />
+          </div>
+
+          {user?.email && (
+            <div>
+              <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">
+                Email
+              </label>
+              <p className="font-mono text-sm text-white/60">{user.email}</p>
+            </div>
+          )}
+
+          <button
+            onClick={handleOnboardingSubmit}
+            disabled={onboardingSaving || !displayNameInput.trim()}
+            className="w-full font-mono uppercase text-sm tracking-wider px-6 py-4 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200 disabled:opacity-50 mt-4"
+            style={{
+              clipPath:
+                "polygon(10px 0%, calc(100% - 10px) 0%, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0% calc(100% - 10px), 0% 10px)",
+            }}
+          >
+            {onboardingSaving ? "Saving..." : "[Enter Arena]"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── STATE C: Dashboard ───
+
+  const totalDeposited = Number(profile.total_deposited) || 0;
+  const totalWinnings = Number(profile.total_winnings) || 0;
+  const wins = profile.wins || 0;
+  const losses = profile.losses || 0;
+  const totalMatches = profile.total_matches || 0;
+  const winRate = totalMatches > 0 ? Math.round((wins / totalMatches) * 100) : 0;
+  const chartData = buildChartData(transactions);
+
   return (
     <div className="min-h-screen bg-black text-white pt-28 pb-16 px-4 md:px-8">
       <div className="max-w-7xl mx-auto">
         {/* Dashboard header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-10">
           <div>
-            <h1 className="text-2xl md:text-3xl font-mono font-bold">Dashboard</h1>
+            <h1 className="text-2xl md:text-3xl font-mono font-bold">
+              {profile.display_name}
+            </h1>
             <p className="text-white/40 font-mono text-sm mt-1">
-              {shortAddress ? (
-                <>Connected: <span className="text-[#FFC700]">{shortAddress}</span></>
-              ) : user?.email ? (
-                <><span className="text-[#FFC700]">{user.email}</span></>
-              ) : null}
+              {user?.email && <span className="text-white/50">{user.email}</span>}
+              {shortAddress && (
+                <span className="ml-3">Wallet: <span className="text-[#FFC700]">{shortAddress}</span></span>
+              )}
               <span className="text-white/20 ml-3 uppercase text-xs">{NETWORK_LABEL}</span>
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <button
-              onClick={() => setShowDeposit(!showDeposit)}
-              className="font-mono uppercase text-xs tracking-wider px-6 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200"
-              style={{
-                clipPath:
-                  "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
-              }}
-            >
-              [Deposit]
-            </button>
+            {!walletAddress ? (
+              <button
+                onClick={handleConnectWallet}
+                disabled={walletLinking}
+                className="font-mono uppercase text-xs tracking-wider px-6 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200"
+                style={{
+                  clipPath:
+                    "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
+                }}
+              >
+                {walletLinking ? "Linking..." : "[Connect Phantom]"}
+              </button>
+            ) : (
+              <button
+                onClick={() => setShowDeposit(!showDeposit)}
+                className="font-mono uppercase text-xs tracking-wider px-6 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200"
+                style={{
+                  clipPath:
+                    "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
+                }}
+              >
+                [Deposit]
+              </button>
+            )}
             <button
               onClick={handleDisconnect}
               className="font-mono uppercase text-xs tracking-wider px-6 py-3 border border-[#424242] text-white/60 hover:text-white hover:border-white/30 transition-all duration-200"
             >
-              Disconnect
+              Sign Out
             </button>
           </div>
         </div>
 
-        {/* Deposit modal */}
+        {/* Deposit panel */}
         {showDeposit && (
           <div className="border border-[#FFC700]/30 bg-[#0a0a0a] p-6 mb-8 flex flex-col sm:flex-row items-start sm:items-end gap-4">
             <div className="flex-1 w-full">
@@ -387,21 +533,31 @@ export default function DashboardPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-[1px] bg-[#424242] border border-[#424242] mb-8">
           <StatCard
             label="SOL Balance"
-            value={solBalance !== null ? `${solBalance.toFixed(4)}` : "..."}
-            sub={NETWORK_LABEL}
+            value={walletAddress ? (solBalance !== null ? solBalance.toFixed(4) : "...") : "No wallet"}
+            sub={walletAddress ? NETWORK_LABEL : "Connect Phantom"}
             accent
           />
-          <StatCard label="Total Deposited" value="$300.00" sub="2.0 SOL" />
-          <StatCard label="Total Winnings" value="$345.00" sub="+15% ROI" accent />
-          <StatCard label="Win Rate" value="60%" sub="3W / 2L" />
+          <StatCard
+            label="Total Deposited"
+            value={`${totalDeposited.toFixed(2)} SOL`}
+          />
+          <StatCard
+            label="Total Winnings"
+            value={`${totalWinnings.toFixed(2)} SOL`}
+            sub={totalDeposited > 0 ? `${((totalWinnings / totalDeposited) * 100).toFixed(0)}% ROI` : undefined}
+            accent
+          />
+          <StatCard
+            label="Win Rate"
+            value={totalMatches > 0 ? `${winRate}%` : "—"}
+            sub={totalMatches > 0 ? `${wins}W / ${losses}L` : "No matches yet"}
+          />
         </div>
 
-        {/* Winnings chart */}
+        {/* Performance chart */}
         <div className="border border-[#424242] bg-[#0a0a0a] p-6 mb-8">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="font-mono text-sm uppercase tracking-wider text-white/60">
-              Performance
-            </h2>
+            <h2 className="font-mono text-sm uppercase tracking-wider text-white/60">Performance</h2>
             <div className="flex gap-4 text-xs font-mono">
               <span className="flex items-center gap-2">
                 <span className="w-3 h-[2px] bg-[#FFC700] inline-block" /> Winnings
@@ -412,47 +568,38 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={MOCK_WINNINGS_DATA}>
-                <defs>
-                  <linearGradient id="winGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#FFC700" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#FFC700" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fill: "#666", fontSize: 11, fontFamily: "monospace" }}
-                  axisLine={{ stroke: "#333" }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: "#666", fontSize: 11, fontFamily: "monospace" }}
-                  axisLine={{ stroke: "#333" }}
-                  tickLine={false}
-                  tickFormatter={(v) => `$${v}`}
-                />
-                <Tooltip content={<CustomTooltip />} />
-                <Area
-                  type="monotone"
-                  dataKey="deposited"
-                  stroke="#424242"
-                  fill="transparent"
-                  strokeWidth={2}
-                  strokeDasharray="4 4"
-                  name="Deposited"
-                />
-                <Area
-                  type="monotone"
-                  dataKey="winnings"
-                  stroke="#FFC700"
-                  fill="url(#winGrad)"
-                  strokeWidth={2}
-                  name="Winnings"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            {chartData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData}>
+                  <defs>
+                    <linearGradient id="winGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#FFC700" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="#FFC700" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fill: "#666", fontSize: 11, fontFamily: "monospace" }}
+                    axisLine={{ stroke: "#333" }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: "#666", fontSize: 11, fontFamily: "monospace" }}
+                    axisLine={{ stroke: "#333" }}
+                    tickLine={false}
+                    tickFormatter={(v) => `${v}`}
+                  />
+                  <Tooltip content={<CustomTooltip />} />
+                  <Area type="monotone" dataKey="deposited" stroke="#424242" fill="transparent" strokeWidth={2} strokeDasharray="4 4" name="Deposited" />
+                  <Area type="monotone" dataKey="winnings" stroke="#FFC700" fill="url(#winGrad)" strokeWidth={2} name="Winnings" />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center">
+                <p className="font-mono text-white/20 text-sm">No transaction history yet</p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -478,46 +625,32 @@ export default function DashboardPage() {
           <div className="grid md:grid-cols-2 gap-8">
             <div className="border border-[#424242] bg-[#0a0a0a]">
               <div className="px-6 py-4 border-b border-[#424242]">
-                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">
-                  Recent Matches
-                </h3>
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Recent Matches</h3>
               </div>
-              {MOCK_MATCHES.slice(0, 3).map((m) => (
-                <div
-                  key={m.id}
-                  className="px-6 py-4 border-b border-[#1a1a1a] flex items-center justify-between"
-                >
-                  <div>
-                    <span className="font-mono text-sm text-white">{m.opponent_name}</span>
-                    <span className="font-mono text-xs text-white/30 ml-3">{m.strategy}</span>
-                  </div>
-                  <div className="text-right">
-                    <span
-                      className={`font-mono text-sm font-bold ${
-                        m.result === "win" ? "text-green-400" : "text-red-400"
-                      }`}
-                    >
-                      {m.result === "win" ? `+$${m.winnings}` : `-$${m.stake_amount}`}
+              {matches.length > 0 ? (
+                matches.slice(0, 3).map((m: any) => (
+                  <div key={m.id} className="px-6 py-4 border-b border-[#1a1a1a] flex items-center justify-between">
+                    <div>
+                      <span className="font-mono text-sm text-white">{m.opponent_name}</span>
+                      {m.strategy && <span className="font-mono text-xs text-white/30 ml-3">{m.strategy}</span>}
+                    </div>
+                    <span className={`font-mono text-sm font-bold ${m.result === "win" ? "text-green-400" : "text-red-400"}`}>
+                      {m.result === "win" ? `+${Number(m.winnings).toFixed(2)}` : `-${Number(m.stake_amount).toFixed(2)}`} SOL
                     </span>
                   </div>
-                </div>
-              ))}
+                ))
+              ) : (
+                <EmptyState message="No matches yet" />
+              )}
             </div>
 
             <div className="border border-[#424242] bg-[#0a0a0a]">
               <div className="px-6 py-4 border-b border-[#424242]">
-                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">
-                  Your Agents
-                </h3>
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Your Agents</h3>
               </div>
               <div className="p-6 text-center">
-                <p className="font-mono text-white/30 text-sm mb-4">
-                  No agents deployed yet
-                </p>
-                <Link
-                  href="/#how-it-works"
-                  className="font-mono text-xs text-[#FFC700] hover:text-[#FFD740] uppercase tracking-wider"
-                >
+                <p className="font-mono text-white/30 text-sm mb-4">No agents deployed yet</p>
+                <Link href="/#how-it-works" className="font-mono text-xs text-[#FFC700] hover:text-[#FFD740] uppercase tracking-wider">
                   [Learn How to Deploy]
                 </Link>
               </div>
@@ -527,65 +660,63 @@ export default function DashboardPage() {
 
         {tab === "matches" && (
           <div className="border border-[#424242] bg-[#0a0a0a]">
-            <div className="grid grid-cols-[1fr_1fr_100px_100px_120px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
-              <span>Opponent</span>
-              <span>Strategy</span>
-              <span>Stake</span>
-              <span>Result</span>
-              <span className="text-right">P&L</span>
-            </div>
-            {MOCK_MATCHES.map((m) => (
-              <div
-                key={m.id}
-                className="grid grid-cols-[1fr_1fr_100px_100px_120px] px-6 py-4 border-b border-[#1a1a1a] items-center"
-              >
-                <span className="font-mono text-sm text-white">{m.opponent_name}</span>
-                <span className="font-mono text-xs text-white/40">{m.strategy}</span>
-                <span className="font-mono text-sm text-white/60">${m.stake_amount}</span>
-                <span
-                  className={`font-mono text-xs uppercase font-bold ${
-                    m.result === "win" ? "text-green-400" : "text-red-400"
-                  }`}
-                >
-                  {m.result}
-                </span>
-                <span
-                  className={`font-mono text-sm font-bold text-right ${
-                    m.result === "win" ? "text-green-400" : "text-red-400"
-                  }`}
-                >
-                  {m.result === "win" ? `+$${m.winnings}` : `-$${m.stake_amount}`}
-                </span>
-              </div>
-            ))}
+            {matches.length > 0 ? (
+              <>
+                <div className="grid grid-cols-[1fr_1fr_100px_100px_120px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <span>Opponent</span>
+                  <span>Strategy</span>
+                  <span>Stake</span>
+                  <span>Result</span>
+                  <span className="text-right">P&L</span>
+                </div>
+                {matches.map((m: any) => (
+                  <div key={m.id} className="grid grid-cols-[1fr_1fr_100px_100px_120px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                    <span className="font-mono text-sm text-white">{m.opponent_name}</span>
+                    <span className="font-mono text-xs text-white/40">{m.strategy || "—"}</span>
+                    <span className="font-mono text-sm text-white/60">{Number(m.stake_amount).toFixed(2)}</span>
+                    <span className={`font-mono text-xs uppercase font-bold ${m.result === "win" ? "text-green-400" : "text-red-400"}`}>
+                      {m.result}
+                    </span>
+                    <span className={`font-mono text-sm font-bold text-right ${m.result === "win" ? "text-green-400" : "text-red-400"}`}>
+                      {m.result === "win" ? `+${Number(m.winnings).toFixed(2)}` : `-${Number(m.stake_amount).toFixed(2)}`}
+                    </span>
+                  </div>
+                ))}
+              </>
+            ) : (
+              <EmptyState message="No matches yet. Deploy an agent to start competing." />
+            )}
           </div>
         )}
 
         {tab === "transactions" && (
           <div className="border border-[#424242] bg-[#0a0a0a]">
-            <div className="grid grid-cols-[1fr_100px_120px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
-              <span>Type</span>
-              <span>Amount</span>
-              <span className="text-right">Date</span>
-            </div>
-            {MOCK_TRANSACTIONS.map((t) => (
-              <div
-                key={t.id}
-                className="grid grid-cols-[1fr_100px_120px] px-6 py-4 border-b border-[#1a1a1a] items-center"
-              >
-                <span className="font-mono text-sm text-white capitalize">{t.type}</span>
-                <span
-                  className={`font-mono text-sm font-bold ${
-                    t.amount > 0 ? "text-green-400" : "text-red-400"
-                  }`}
-                >
-                  {t.amount > 0 ? "+" : ""}${Math.abs(t.amount)}
-                </span>
-                <span className="font-mono text-xs text-white/40 text-right">
-                  {new Date(t.created_at).toLocaleDateString()}
-                </span>
-              </div>
-            ))}
+            {transactions.length > 0 ? (
+              <>
+                <div className="grid grid-cols-[1fr_100px_120px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <span>Type</span>
+                  <span>Amount</span>
+                  <span className="text-right">Date</span>
+                </div>
+                {transactions.map((t: any) => {
+                  const amt = Number(t.amount);
+                  const isPositive = t.type === "deposit" || t.type === "winnings";
+                  return (
+                    <div key={t.id} className="grid grid-cols-[1fr_100px_120px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                      <span className="font-mono text-sm text-white capitalize">{t.type}</span>
+                      <span className={`font-mono text-sm font-bold ${isPositive ? "text-green-400" : "text-red-400"}`}>
+                        {isPositive ? "+" : "-"}{Math.abs(amt).toFixed(2)}
+                      </span>
+                      <span className="font-mono text-xs text-white/40 text-right">
+                        {new Date(t.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
+                  );
+                })}
+              </>
+            ) : (
+              <EmptyState message="No transactions yet. Make a deposit to get started." />
+            )}
           </div>
         )}
       </div>

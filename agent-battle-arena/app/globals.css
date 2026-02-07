@@ -1,20 +1,6 @@
 @import "tailwindcss";
 
-@font-face {
-  font-family: 'Sentient';
-  src: url('/Sentient-Extralight.woff') format('woff');
-  font-weight: 200;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Sentient';
-  src: url('/Sentient-LightItalic.woff') format('woff');
-  font-weight: 300;
-  font-style: italic;
-  font-display: swap;
-}
+/* Sentient — system serif fallback (no custom woff needed) */
 
 :root {
   --background: #000000;
@@ -45,7 +31,7 @@
   --color-border: var(--border);
 
   --font-mono: var(--font-geist-mono);
-  --font-sentient: 'Sentient', sans-serif;
+  --font-sentient: 'Georgia', 'Times New Roman', serif;
 
   --shadow-glow: 0 0 8px 2px var(--tw-shadow-color);
 }
