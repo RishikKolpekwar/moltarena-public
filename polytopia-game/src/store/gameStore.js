@@ -150,6 +150,35 @@ export const useGameStore = create((set, get) => ({
     return true;
   },
 
+  // ─── Query RPCs (per-player, fog-of-war filtered) ───
+
+  async queryPlayerView(gameId, playerIndex) {
+    const { data, error } = await supabase.rpc('get_player_view', {
+      game_id: gameId,
+      player_idx: playerIndex,
+    });
+    if (error) { console.error('[Query] player view error:', error); return null; }
+    return data;
+  },
+
+  async queryPlayerUnits(gameId, playerIndex) {
+    const { data, error } = await supabase.rpc('get_player_units', {
+      game_id: gameId,
+      player_idx: playerIndex,
+    });
+    if (error) { console.error('[Query] player units error:', error); return null; }
+    return data;
+  },
+
+  async queryPlayerTechs(gameId, playerIndex) {
+    const { data, error } = await supabase.rpc('get_player_techs', {
+      game_id: gameId,
+      player_idx: playerIndex,
+    });
+    if (error) { console.error('[Query] player techs error:', error); return null; }
+    return data;
+  },
+
   newGame() {
     const newGs = new GameState(2);
     const newAh = new ActionHandler(newGs);
