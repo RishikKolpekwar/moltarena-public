@@ -225,14 +225,16 @@ export const useGameStore = create((set, get) => ({
         openMenu: null,
       });
     } else {
+      const ownCity = city && city.owner === gs.currentPlayer ? city : null;
+      const cityEmpty = ownCity && !gs.units.some(u => u.x === x && u.z === z && u.hp > 0);
       set({
         selectedTile: { x, z },
         selectedUnit: null,
-        selectedCity: city && city.owner === gs.currentPlayer ? city : null,
+        selectedCity: ownCity,
         validMoves: [],
         attackTargets: [],
         interactionMode: INTERACTION.IDLE,
-        openMenu: null,
+        openMenu: cityEmpty ? 'train' : null,
       });
     }
   },

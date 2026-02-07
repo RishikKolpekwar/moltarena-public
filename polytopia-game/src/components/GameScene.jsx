@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { TILE_SPACING, MAP_SIZE } from '../core/constants.js';
+import { TILE_SPACING, MAP_SIZE, TERRAIN_HEIGHTS, PLAYER_COLORS } from '../core/constants.js';
 import { useGameStore } from '../store/gameStore.js';
 import Tile from './Tile.jsx';
 import UnitModel from './UnitModel.jsx';
@@ -84,6 +84,84 @@ function FogCloud({ x, z, mapOffset }) {
   );
 }
 
+/* ─── Territory Fences ─── */
+const FENCE_COLOR = 0x8b4513;
+const POST_COLOR = 0x6b3a1f;
+
+function FenceSegment({ px, pz, tileHeight, axis }) {
+  const half = TILE_SPACING / 2;
+  const fenceH = 0.18;
+  const baseY = tileHeight;
+  const isX = axis === 'x'; // rail runs along X
+
+  const railLen = TILE_SPACING - 0.02;
+  const railArgs = isX ? [railLen, 0.03, 0.025] : [0.025, 0.03, railLen];
+
+  const posts = isX
+    ? [[-half + 0.03, 0], [0, 0], [half - 0.03, 0]]
+    : [[0, -half + 0.03], [0, 0], [0, half - 0.03]];
+
+  return (
+    <group>
+      {/* Upper rail */}
+      <mesh position={[px, baseY + fenceH * 0.8, pz]} castShadow>
+        <boxGeometry args={railArgs} />
+        <meshStandardMaterial color={FENCE_COLOR} roughness={0.7} />
+      </mesh>
+      {/* Lower rail */}
+      <mesh position={[px, baseY + fenceH * 0.35, pz]} castShadow>
+        <boxGeometry args={railArgs} />
+        <meshStandardMaterial color={FENCE_COLOR} roughness={0.7} />
+      </mesh>
+      {/* Posts */}
+      {posts.map(([dx, dz], i) => (
+        <mesh key={i} position={[px + dx, baseY + fenceH / 2, pz + dz]} castShadow>
+          <boxGeometry args={[0.04, fenceH, 0.04]} />
+          <meshStandardMaterial color={POST_COLOR} roughness={0.85} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function TerritoryFences({ tiles, gameState, visibility, mapOffset }) {
+  const edges = useMemo(() => {
+    const result = [];
+    for (const tile of tiles) {
+      if (tile.owner < 0) continue;
+      if (!visibility.has(`${tile.x},${tile.z}`)) continue;
+
+      const h = TERRAIN_HEIGHTS[tile.terrain] || 0.15;
+      const px = tile.x * TILE_SPACING - mapOffset + TILE_SPACING / 2;
+      const pz = tile.z * TILE_SPACING - mapOffset + TILE_SPACING / 2;
+      const half = TILE_SPACING / 2;
+
+      const dirs = [
+        { dx: 0, dz: -1, edgePx: px, edgePz: pz - half, axis: 'x' },
+        { dx: 0, dz: 1, edgePx: px, edgePz: pz + half, axis: 'x' },
+        { dx: 1, dz: 0, edgePx: px + half, edgePz: pz, axis: 'z' },
+        { dx: -1, dz: 0, edgePx: px - half, edgePz: pz, axis: 'z' },
+      ];
+
+      for (const { dx, dz, edgePx, edgePz, axis } of dirs) {
+        const neighbor = gameState.getTile(tile.x + dx, tile.z + dz);
+        if (!neighbor || neighbor.owner !== tile.owner) {
+          result.push({ key: `${tile.x},${tile.z},${dx},${dz}`, px: edgePx, pz: edgePz, h, axis });
+        }
+      }
+    }
+    return result;
+  }, [tiles, gameState, visibility, mapOffset]);
+
+  return (
+    <group>
+      {edges.map(({ key, px, pz, h, axis }) => (
+        <FenceSegment key={key} px={px} pz={pz} tileHeight={h} axis={axis} />
+      ))}
+    </group>
+  );
+}
+
 export default function GameScene() {
   const tiles = useGameStore(s => s.tiles);
   const units = useGameStore(s => s.units);
@@ -162,6 +240,9 @@ export default function GameScene() {
           fogged={!visibility.has(`${tile.x},${tile.z}`)}
         />
       ))}
+
+      {/* Territory fences */}
+      <TerritoryFences tiles={tiles} gameState={gameState} visibility={visibility} mapOffset={mapOffset} />
 
       {/* Fog clouds on hidden tiles */}
       {fogTiles.map(({ x, z }) => (

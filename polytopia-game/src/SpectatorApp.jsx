@@ -29,7 +29,20 @@ export default function SpectatorApp({ matchId, apiToken, supabaseUrl, anonKey }
   }
 
   return (
-    <div style={{ width: '100vw', height: '100vh', background: '#050510' }}>
+    <div style={{
+      width: '100vw',
+      height: '100vh',
+      background: 'radial-gradient(circle at 50% -20%, #22314f 0%, #080b16 38%, #020206 100%)',
+      position: 'relative',
+      overflow: 'hidden',
+    }}>
+      <div style={{
+        position: 'absolute',
+        inset: 0,
+        backgroundImage: 'radial-gradient(1px 1px at 12% 24%, rgba(255,255,255,0.82), transparent), radial-gradient(1px 1px at 42% 78%, rgba(255,255,255,0.75), transparent), radial-gradient(1.5px 1.5px at 70% 34%, rgba(255,255,255,0.9), transparent), radial-gradient(1.2px 1.2px at 86% 62%, rgba(255,255,255,0.65), transparent), radial-gradient(1px 1px at 25% 58%, rgba(255,255,255,0.55), transparent)',
+        opacity: 0.5,
+        pointerEvents: 'none',
+      }} />
       <Canvas
         shadows
         camera={{ position: [8, 12, 14], fov: 50, near: 0.1, far: 100 }}

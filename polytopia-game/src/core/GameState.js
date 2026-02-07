@@ -187,7 +187,7 @@ export class GameState {
 
   computeVisibility(playerId) {
     const visible = new Set();
-    const radius = 2;
+    const radius = 1;
 
     const reveal = (cx, cz) => {
       for (let dx = -radius; dx <= radius; dx++) {

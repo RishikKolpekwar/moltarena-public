@@ -2,10 +2,20 @@ import { useState, useRef, useCallback } from 'react';
 import { useGameStore } from '../store/gameStore.js';
 import { PLAYER_COLORS, UNIT_STATS, TECHS } from '../core/constants.js';
 
-const FONT = "'Segoe UI', system-ui, -apple-system, sans-serif";
+const FONT = "'Trebuchet MS', 'Avenir Next', 'Gill Sans', sans-serif";
+const LABEL_FONT = "'Trebuchet MS', 'Gill Sans', sans-serif";
 
 function colorToCSS(hex) {
   return `#${hex.toString(16).padStart(6, '0')}`;
+}
+
+function ordinal(n) {
+  const v = n % 100;
+  if (v >= 11 && v <= 13) return `${n}th`;
+  if (n % 10 === 1) return `${n}st`;
+  if (n % 10 === 2) return `${n}nd`;
+  if (n % 10 === 3) return `${n}rd`;
+  return `${n}th`;
 }
 
 /* ─── Top Center Bar (Score / Stars / Turn) — 2x size ─── */
@@ -21,43 +31,51 @@ function TopBar() {
 
   return (
     <div style={{
-      position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)',
-      display: 'flex', alignItems: 'center', gap: 0,
+      position: 'absolute', top: 18, left: '50%', transform: 'translateX(-50%)',
+      display: 'flex', alignItems: 'flex-start', gap: 34,
       fontFamily: FONT, pointerEvents: 'none', zIndex: 50,
+      textShadow: '0 2px 8px rgba(0,0,0,0.75)',
     }}>
-      {/* Score pill */}
-      <div style={{
-        background: 'rgba(0,0,0,0.8)', padding: '16px 32px',
-        borderRadius: '0 0 0 16px', color: '#e0e0e0',
-        display: 'flex', alignItems: 'center', gap: 12,
-        borderBottom: `3px solid ${pColor}`, borderLeft: '1px solid rgba(255,255,255,0.1)',
-      }}>
-        <span style={{ color: '#aaa', fontSize: 16, textTransform: 'uppercase', letterSpacing: 1.5 }}>Score</span>
-        <span style={{ fontSize: 32, fontWeight: 700 }}>{score}</span>
+      <div style={{ minWidth: 132, textAlign: 'center' }}>
+        <div style={{
+          color: '#d2d2d2',
+          fontFamily: LABEL_FONT,
+          fontSize: 17,
+          fontStyle: 'italic',
+          letterSpacing: 0.5,
+        }}>
+          Score
+        </div>
+        <div style={{ color: '#ffffff', fontSize: 56, lineHeight: 1, fontWeight: 500 }}>{score}</div>
       </div>
 
-      {/* Stars pill (center) */}
-      <div style={{
-        background: 'rgba(0,0,0,0.9)', padding: '18px 40px',
-        borderRadius: '0 0 16px 16px', color: '#ffd700',
-        display: 'flex', alignItems: 'center', gap: 14,
-        borderBottom: '3px solid rgba(255,215,0,0.5)',
-        borderLeft: '1px solid rgba(255,255,255,0.1)', borderRight: '1px solid rgba(255,255,255,0.1)',
-      }}>
-        <span style={{ fontSize: 16, color: '#bbb', letterSpacing: 1 }}>+{p?.starsPerTurn}/turn</span>
-        <span style={{ fontSize: 34, lineHeight: 1 }}>&#9733;</span>
-        <span style={{ fontSize: 38, fontWeight: 700 }}>{p?.stars}</span>
+      <div style={{ minWidth: 160, textAlign: 'center' }}>
+        <div style={{
+          color: '#d2d2d2',
+          fontFamily: LABEL_FONT,
+          fontSize: 17,
+          fontStyle: 'italic',
+          letterSpacing: 0.5,
+        }}>
+          Stars (+{p?.starsPerTurn})
+        </div>
+        <div style={{ color: '#ffffff', fontSize: 56, lineHeight: 1, fontWeight: 500 }}>
+          <span style={{ color: '#ffd84b', fontSize: 40, marginRight: 8 }}>&#9733;</span>
+          {p?.stars}
+        </div>
       </div>
 
-      {/* Turn pill */}
-      <div style={{
-        background: 'rgba(0,0,0,0.8)', padding: '16px 32px',
-        borderRadius: '0 0 16px 0', color: '#e0e0e0',
-        display: 'flex', alignItems: 'center', gap: 12,
-        borderBottom: `3px solid ${pColor}`, borderRight: '1px solid rgba(255,255,255,0.1)',
-      }}>
-        <span style={{ color: '#aaa', fontSize: 16, textTransform: 'uppercase', letterSpacing: 1.5 }}>Turn</span>
-        <span style={{ fontSize: 32, fontWeight: 700 }}>{turn}/{gameState.maxTurns}</span>
+      <div style={{ minWidth: 132, textAlign: 'center' }}>
+        <div style={{
+          color: '#d2d2d2',
+          fontFamily: LABEL_FONT,
+          fontSize: 17,
+          fontStyle: 'italic',
+          letterSpacing: 0.5,
+        }}>
+          Turn
+        </div>
+        <div style={{ color: pColor, fontSize: 56, lineHeight: 1, fontWeight: 500 }}>{turn}/{gameState.maxTurns}</div>
       </div>
     </div>
   );
@@ -69,19 +87,15 @@ function PlayerBadge() {
   const pColor = colorToCSS(PLAYER_COLORS[currentPlayer]);
   return (
     <div style={{
-      position: 'absolute', top: 12, left: 16, display: 'flex', alignItems: 'center', gap: 10,
+      position: 'absolute', top: 18, left: 20, display: 'flex', alignItems: 'center', gap: 10,
       fontFamily: FONT, pointerEvents: 'none',
     }}>
-      <img
-        src="/logo.png"
-        alt="MoltArena"
-        style={{ width: 40, height: 40, filter: 'invert(1)', opacity: 0.85 }}
-      />
       <div style={{
-        width: 32, height: 32, borderRadius: '50%', background: pColor,
-        border: '2px solid rgba(255,255,255,0.3)',
+        width: 36, height: 36, borderRadius: '50%', background: pColor,
+        border: '2px solid rgba(255,255,255,0.4)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         fontSize: 14, fontWeight: 700, color: '#fff',
+        boxShadow: '0 0 0 3px rgba(0,0,0,0.5)',
       }}>
         P{currentPlayer + 1}
       </div>
@@ -269,13 +283,13 @@ function TechTreeModal() {
   const score = useGameStore(s => s.score);
   const turn = useGameStore(s => s.turn);
 
-  // Drag-pan state
+  // Drag-pan + zoom state
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
   const dragRef = useRef({ dragging: false, startX: 0, startY: 0, startPanX: 0, startPanY: 0 });
-  const panLimit = 200; // max pixels you can pan in any direction
+  const panLimit = 600;
 
   const handleMouseDown = useCallback((e) => {
-    // Only start drag on background / non-node areas
     dragRef.current = { dragging: true, startX: e.clientX, startY: e.clientY, startPanX: pan.x, startPanY: pan.y };
   }, [pan]);
 
@@ -290,6 +304,11 @@ function TechTreeModal() {
 
   const handleMouseUp = useCallback(() => {
     dragRef.current.dragging = false;
+  }, []);
+
+  const handleWheel = useCallback((e) => {
+    e.preventDefault();
+    setZoom(z => Math.max(0.5, Math.min(2, z - e.deltaY * 0.001)));
   }, []);
 
   if (!techTreeOpen) return null;
@@ -335,6 +354,7 @@ function TechTreeModal() {
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
+      onWheel={handleWheel}
     >
       {/* Starfield background */}
       <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden', pointerEvents: 'none' }}>
@@ -387,30 +407,38 @@ function TechTreeModal() {
         </div>
       </div>
 
-      {/* Tech Tree — draggable area */}
+      {/* Tech Tree — draggable + zoomable area */}
       <div
         style={{
           position: 'relative', width: svgW, height: svgH, marginTop: 10,
-          transform: `translate(${pan.x}px, ${pan.y}px)`,
+          transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          transformOrigin: 'center top',
           cursor: dragRef.current.dragging ? 'grabbing' : 'grab',
+          transition: dragRef.current.dragging ? 'none' : 'transform 0.1s ease-out',
         }}
         onMouseDown={handleMouseDown}
       >
         <svg width={svgW} height={svgH} style={{ position: 'absolute', top: 0, left: 0 }}>
-          {/* Connection lines */}
+          {/* Connection lines — Polytopia style: green=researched, red=available path, gray=locked */}
           {TECH_CONNECTIONS.map(([from, to], i) => {
             const a = getNodePos(from);
             const b = getNodePos(to);
             const bothResearched = playerTechs.includes(from) && playerTechs.includes(to);
-            const oneResearched = playerTechs.includes(from) || playerTechs.includes(to);
+            const fromResearched = playerTechs.includes(from);
+            const toResearched = playerTechs.includes(to);
+            const oneResearched = fromResearched || toResearched;
+
+            let stroke, strokeW;
+            if (bothResearched) {
+              stroke = '#33bb66'; strokeW = 3;
+            } else if (oneResearched) {
+              stroke = '#cc4444'; strokeW = 3;
+            } else {
+              stroke = 'rgba(255,255,255,0.15)'; strokeW = 2;
+            }
             return (
-              <line
-                key={i}
-                x1={a.x} y1={a.y}
-                x2={b.x} y2={b.y}
-                stroke={bothResearched ? '#33bb66' : oneResearched ? 'rgba(100,200,100,0.3)' : 'rgba(255,255,255,0.12)'}
-                strokeWidth={bothResearched ? 3 : 2}
-              />
+              <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                stroke={stroke} strokeWidth={strokeW} />
             );
           })}
         </svg>
@@ -428,7 +456,7 @@ function TechTreeModal() {
           &#127984;
         </div>
 
-        {/* Tech nodes — circular green */}
+        {/* Tech nodes */}
         {Object.entries(TECHS).map(([key, tech]) => {
           const pos = getNodePos(key);
           const researched = playerTechs.includes(key);
@@ -444,22 +472,22 @@ function TechTreeModal() {
             shadow = '0 0 20px rgba(60,220,100,0.5), inset 0 -4px 12px rgba(0,0,0,0.3), inset 0 2px 6px rgba(255,255,255,0.25)';
           } else if (available && canAfford) {
             bg = 'radial-gradient(circle at 30% 25%, #8cc8ff 0%, #4a90e2 40%, #2260b0 100%)';
-            borderColor = '#70b0ff';
+            borderColor = '#cc4444';
             textColor = '#fff';
             opac = 1;
             shadow = '0 0 18px rgba(70,140,255,0.4), inset 0 -4px 12px rgba(0,0,0,0.3), inset 0 2px 6px rgba(255,255,255,0.2)';
           } else if (available) {
             bg = 'radial-gradient(circle at 30% 25%, #666 0%, #444 40%, #2a2a2a 100%)';
-            borderColor = '#777';
+            borderColor = '#cc4444';
             textColor = '#bbb';
             opac = 0.8;
             shadow = 'inset 0 -4px 10px rgba(0,0,0,0.4), inset 0 2px 6px rgba(255,255,255,0.08)';
           } else {
-            bg = 'radial-gradient(circle at 30% 25%, #444 0%, #2a2a2a 40%, #151515 100%)';
+            bg = 'none';
             borderColor = '#555';
-            textColor = '#666';
-            opac = 0.5;
-            shadow = 'inset 0 -4px 10px rgba(0,0,0,0.5), inset 0 1px 4px rgba(255,255,255,0.05)';
+            textColor = '#777';
+            opac = 0.7;
+            shadow = 'none';
           }
 
           return (
@@ -494,13 +522,14 @@ function TechTreeModal() {
                 e.currentTarget.style.boxShadow = shadow;
               }}
             >
-              {/* Glass highlight arc */}
-              <div style={{
-                position: 'absolute', top: 4, left: '18%', right: '18%', height: '35%',
-                borderRadius: '50%',
-                background: 'linear-gradient(180deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0) 100%)',
-                pointerEvents: 'none',
-              }} />
+              {(researched || (available && canAfford)) && (
+                <div style={{
+                  position: 'absolute', top: 4, left: '18%', right: '18%', height: '35%',
+                  borderRadius: '50%',
+                  background: 'linear-gradient(180deg, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0) 100%)',
+                  pointerEvents: 'none',
+                }} />
+              )}
               <div style={{ fontSize: 12, fontWeight: 700, textAlign: 'center', lineHeight: 1.15, zIndex: 1 }}>
                 {tech.name}
               </div>
@@ -518,39 +547,121 @@ function TechTreeModal() {
       </div>
 
       {/* Footer hint */}
-      <div style={{ color: '#888', fontSize: 13, marginTop: 8, textAlign: 'center', zIndex: 5 }}>
-        Drag to pan. Click a blue node to research. Green = researched.
+      <div style={{ color: '#555', fontSize: 13, position: 'absolute', bottom: 16, left: 0, right: 0, textAlign: 'center', zIndex: 5 }}>
+        Tech costs increase for each city in your empire.
       </div>
     </div>
   );
 }
 
-/* ─── Bottom Action Bar — 2x bigger circular buttons ─── */
-function ActionBar() {
-  const gameState = useGameStore(s => s.gameState);
-  const currentPlayer = useGameStore(s => s.currentPlayer);
-  const cities = useGameStore(s => s.cities);
-  const units = useGameStore(s => s.units);
-  const selectedTile = useGameStore(s => s.selectedTile);
+/* ─── Settings Menu ─── */
+function SettingsMenu() {
   const openMenu = useGameStore(s => s.openMenu);
   const setOpenMenu = useGameStore(s => s.setOpenMenu);
-  const endTurn = useGameStore(s => s.endTurn);
-  const harvestResource = useGameStore(s => s.harvestResource);
-  const toggleTechTree = useGameStore(s => s.toggleTechTree);
+  const newGame = useGameStore(s => s.newGame);
 
-  const canTrain = cities.some(c => {
-    if (c.owner !== currentPlayer) return false;
-    return !units.some(u => u.x === c.x && u.z === c.z && u.hp > 0);
-  });
+  if (openMenu !== 'settings') return null;
+
+  const items = [
+    { label: 'New Game', action: () => { newGame(); setOpenMenu(null); } },
+    { label: 'Controls: Orbit = Drag, Zoom = Scroll', action: null },
+    { label: 'Keyboard: T = Tech, E = End Turn', action: null },
+  ];
+
+  return (
+    <div style={{
+      position: 'absolute', bottom: 100, left: 16,
+      background: 'rgba(10,10,25,0.95)', border: '1px solid rgba(255,255,255,0.15)',
+      borderRadius: 12, padding: '8px 0', minWidth: 260, zIndex: 100,
+      fontFamily: FONT,
+    }}>
+      {items.map((item, i) => (
+        <div
+          key={i}
+          style={{
+            padding: '12px 20px', cursor: item.action ? 'pointer' : 'default',
+            fontSize: 15, color: '#e0e0e0',
+            opacity: item.action ? 1 : 0.5,
+          }}
+          onMouseOver={(e) => item.action && (e.currentTarget.style.background = 'rgba(255,255,255,0.08)')}
+          onMouseOut={(e) => (e.currentTarget.style.background = 'transparent')}
+          onClick={() => item.action && item.action()}
+        >
+          {item.label}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ─── Game Stats Panel ─── */
+function GameStatsPanel() {
+  const openMenu = useGameStore(s => s.openMenu);
+  const players = useGameStore(s => s.players);
+  const cities = useGameStore(s => s.cities);
+  const units = useGameStore(s => s.units);
+  const gameState = useGameStore(s => s.gameState);
+
+  if (openMenu !== 'stats') return null;
+
+  return (
+    <div style={{
+      position: 'absolute', bottom: 100, left: '50%', transform: 'translateX(-50%)',
+      background: 'rgba(10,10,25,0.95)', border: '1px solid rgba(255,255,255,0.15)',
+      borderRadius: 12, padding: '16px 24px', minWidth: 320, zIndex: 100,
+      fontFamily: FONT, color: '#e0e0e0',
+    }}>
+      <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 12, textAlign: 'center', letterSpacing: 1 }}>
+        GAME STATS
+      </div>
+      {players.map((p, i) => {
+        const pColor = colorToCSS(PLAYER_COLORS[i]);
+        const pCities = cities.filter(c => c.owner === i);
+        const pUnits = units.filter(u => u.owner === i && u.hp > 0);
+        const pScore = gameState.computeScore(i);
+        return (
+          <div key={i} style={{
+            display: 'flex', alignItems: 'center', gap: 12,
+            padding: '8px 0', borderBottom: i < players.length - 1 ? '1px solid rgba(255,255,255,0.08)' : 'none',
+          }}>
+            <div style={{
+              width: 28, height: 28, borderRadius: '50%', background: pColor,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: 12, fontWeight: 700, color: '#fff', flexShrink: 0,
+            }}>
+              P{i + 1}
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>Player {i + 1}</div>
+              <div style={{ fontSize: 12, opacity: 0.6, marginTop: 2 }}>
+                Score: {pScore} &middot; Cities: {pCities.length} &middot; Units: {pUnits.length} &middot; Stars: {p.stars}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ─── Contextual Harvest Button ─── */
+function HarvestButton() {
+  const gameState = useGameStore(s => s.gameState);
+  const currentPlayer = useGameStore(s => s.currentPlayer);
+  const units = useGameStore(s => s.units);
+  const selectedTile = useGameStore(s => s.selectedTile);
+  const harvestResource = useGameStore(s => s.harvestResource);
 
   let canHarvest = false;
   let harvestTechNeeded = null;
+  let resourceName = null;
   if (selectedTile) {
     const tile = gameState.getTile(selectedTile.x, selectedTile.z);
     const hasUnitOnTile = units.some(
       u => u.x === selectedTile.x && u.z === selectedTile.z && u.owner === currentPlayer && u.hp > 0
     );
     if (tile && tile.resource && (tile.owner === currentPlayer || hasUnitOnTile)) {
+      resourceName = tile.resource;
       const techs = gameState.players[currentPlayer].technologies;
       const techMap = { animal: 'hunting', fish: 'fishing', mine: 'mining', crop: 'organization' };
       const required = techMap[tile.resource];
@@ -562,72 +673,134 @@ function ActionBar() {
     }
   }
 
-  const CircleBtn = ({ label, icon, active, disabled, onClick }) => (
+  if (!resourceName) return null;
+
+  return (
     <div
-      onClick={() => !disabled && onClick?.()}
+      onClick={() => canHarvest && harvestResource()}
       style={{
-        width: 100, height: 100, borderRadius: '50%',
-        background: active ? 'rgba(100,160,255,0.35)' : 'rgba(255,255,255,0.08)',
-        border: active ? '4px solid rgba(100,160,255,0.7)' : '4px solid rgba(255,255,255,0.15)',
-        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.3 : 1,
+        position: 'absolute', bottom: 108, left: '50%', transform: 'translateX(-50%)',
+        background: canHarvest ? 'rgba(80,180,80,0.9)' : 'rgba(60,60,60,0.9)',
+        border: canHarvest ? '2px solid rgba(100,220,100,0.7)' : '2px solid rgba(255,255,255,0.15)',
+        borderRadius: 24, padding: '8px 24px',
+        cursor: canHarvest ? 'pointer' : 'not-allowed',
+        color: '#fff', fontSize: 14, fontWeight: 600,
+        fontFamily: FONT, zIndex: 60,
+        display: 'flex', alignItems: 'center', gap: 8,
         transition: 'all 0.15s',
-        color: '#e0e0e0', fontSize: 38,
+      }}
+    >
+      <span style={{ fontSize: 18 }}>&#127807;</span>
+      {canHarvest ? `Harvest ${resourceName}` : `Need ${harvestTechNeeded}`}
+    </div>
+  );
+}
+
+/* ─── Bottom Action Bar — Polytopia style ─── */
+function ActionBar() {
+  const openMenu = useGameStore(s => s.openMenu);
+  const setOpenMenu = useGameStore(s => s.setOpenMenu);
+  const endTurn = useGameStore(s => s.endTurn);
+  const toggleTechTree = useGameStore(s => s.toggleTechTree);
+  const players = useGameStore(s => s.players);
+  const gameState = useGameStore(s => s.gameState);
+  const currentPlayer = useGameStore(s => s.currentPlayer);
+
+  const standings = players
+    .map((_, i) => ({ i, score: gameState.computeScore(i) }))
+    .sort((a, b) => b.score - a.score);
+  const rank = Math.max(1, standings.findIndex((s) => s.i === currentPlayer) + 1);
+
+  const BarBtn = ({ icon, label, active, onClick, highlight = false, badge = null }) => (
+    <div
+      onClick={onClick}
+      style={{
+        width: highlight ? 114 : 98, height: highlight ? 114 : 98,
+        borderRadius: '50%',
+        background: highlight
+          ? 'rgba(0,0,0,0.72)'
+          : active ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.58)',
+        border: highlight
+          ? '5px solid rgba(255,255,255,0.96)'
+          : '4px solid rgba(255,255,255,0.92)',
+        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        cursor: 'pointer',
+        color: '#f0f0f0', fontSize: highlight ? 56 : 42,
+        boxShadow: active ? '0 0 24px rgba(255,255,255,0.2)' : '0 10px 20px rgba(0,0,0,0.35)',
+        transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+        fontFamily: LABEL_FONT,
+        position: 'relative',
       }}
       title={label}
+      onMouseOver={(e) => {
+        e.currentTarget.style.transform = 'translateY(-2px)';
+      }}
+      onMouseOut={(e) => {
+        e.currentTarget.style.transform = 'translateY(0)';
+      }}
     >
-      <span>{icon}</span>
-      <span style={{ fontSize: 11, marginTop: 3, opacity: 0.6, letterSpacing: 0.5 }}>{label}</span>
+      <span style={{ lineHeight: 1 }}>{icon}</span>
+      {badge ? (
+        <div style={{
+          position: 'absolute',
+          top: -8,
+          right: -4,
+          fontSize: 20,
+          fontWeight: 700,
+          background: '#0b8ee8',
+          color: '#ffffff',
+          borderRadius: 8,
+          padding: '0 9px 2px',
+          border: '1px solid rgba(255,255,255,0.8)',
+          boxShadow: '0 4px 10px rgba(0,0,0,0.45)',
+        }}>
+          {badge}
+        </div>
+      ) : null}
+      <span style={{
+        position: 'absolute',
+        bottom: -42,
+        fontSize: 17,
+        fontFamily: LABEL_FONT,
+        fontStyle: 'italic',
+        color: '#e8e8e8',
+        textShadow: '0 2px 8px rgba(0,0,0,0.85)',
+        whiteSpace: 'nowrap',
+      }}>
+        {label}
+      </span>
     </div>
   );
 
   return (
     <div style={{
-      position: 'absolute', bottom: 0, left: 0, right: 0, height: 150,
-      background: 'rgba(0,0,0,0.45)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 28,
-      borderTop: '1px solid rgba(255,255,255,0.08)', fontFamily: FONT,
+      position: 'absolute', bottom: 22, left: 0, right: 0, height: 140,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 26,
+      fontFamily: FONT, pointerEvents: 'none',
     }}>
-      {/* Train */}
-      <CircleBtn
-        label="Train"
-        icon="&#9876;"
-        active={openMenu === 'train'}
-        disabled={!canTrain}
-        onClick={() => canTrain && setOpenMenu('train')}
-      />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 30, pointerEvents: 'auto' }}>
+        <BarBtn
+          icon="☰"
+          label="Settings"
+          active={openMenu === 'settings'}
+          onClick={() => setOpenMenu('settings')}
+        />
 
-      {/* Tech Tree */}
-      <CircleBtn
-        label="Tech"
-        icon="&#9881;"
-        onClick={toggleTechTree}
-      />
+        <BarBtn
+          icon="◎"
+          label="Game Stats"
+          active={openMenu === 'stats'}
+          onClick={() => setOpenMenu('stats')}
+          badge={ordinal(rank)}
+        />
 
-      {/* Harvest */}
-      <CircleBtn
-        label={harvestTechNeeded ? `Need ${harvestTechNeeded}` : "Harvest"}
-        icon="&#127807;"
-        disabled={!canHarvest}
-        onClick={() => canHarvest && harvestResource()}
-      />
+        <BarBtn
+          icon="✦"
+          label="Tech Tree"
+          onClick={toggleTechTree}
+        />
 
-      {/* End Turn */}
-      <div
-        onClick={endTurn}
-        style={{
-          width: 100, height: 100, borderRadius: '50%',
-          background: 'rgba(100,200,100,0.3)',
-          border: '4px solid rgba(100,200,100,0.6)',
-          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-          cursor: 'pointer', color: '#e0e0e0', fontSize: 38,
-          transition: 'all 0.15s',
-        }}
-        title="End Turn"
-      >
-        &#10148;
-        <span style={{ fontSize: 11, marginTop: 3, opacity: 0.6 }}>End Turn</span>
+        <BarBtn icon="✓" label="End Turn" onClick={endTurn} highlight />
       </div>
     </div>
   );
