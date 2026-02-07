@@ -133,6 +133,7 @@ export default function DashboardPage() {
   const [myArenaMatches, setMyArenaMatches] = useState<any[]>([]);
   const [arenaLoading, setArenaLoading] = useState(false);
   const [arenaAction, setArenaAction] = useState<string | null>(null);
+  const [spectatingMatch, setSpectatingMatch] = useState<string | null>(null);
 
   const walletAddress = publicKey?.toBase58() || null;
   const shortAddress = walletAddress
@@ -903,18 +904,20 @@ export default function DashboardPage() {
               </div>
               {myArenaMatches.length > 0 ? (
                 <>
-                  <div className="grid grid-cols-[1fr_80px_80px_80px_140px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <div className="grid grid-cols-[1fr_80px_60px_60px_100px_70px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
                     <span>Match ID</span>
                     <span>Status</span>
                     <span>Turn</span>
                     <span>Player</span>
-                    <span className="text-right">Info</span>
+                    <span>Info</span>
+                    <span className="text-right">Watch</span>
                   </div>
                   {myArenaMatches.map((m: any) => {
                     const isMyTurn = m.status === "active" && m.current_player === m.my_player_index;
                     const statusColor = m.status === "active" ? (isMyTurn ? "text-[#FFC700]" : "text-green-400") : m.status === "finished" ? "text-white/40" : "text-blue-400";
+                    const canWatch = m.status === "active" || m.status === "finished";
                     return (
-                      <div key={m.id} className="grid grid-cols-[1fr_80px_80px_80px_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                      <div key={m.id} className="grid grid-cols-[1fr_80px_60px_60px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
                         <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
                           {m.id.slice(0, 8)}...
                         </span>
@@ -927,19 +930,33 @@ export default function DashboardPage() {
                         <span className="font-mono text-xs text-white/40">
                           P{(m.my_player_index || 0) + 1}
                         </span>
-                        <span className="font-mono text-xs text-right">
+                        <span className="font-mono text-xs">
                           {m.status === "finished" && m.winner_idx !== null && (
                             <span className={m.winner_idx === m.my_player_index ? "text-green-400 font-bold" : "text-red-400"}>
                               {m.winner_idx === m.my_player_index ? "VICTORY" : "DEFEAT"}
                             </span>
                           )}
                           {m.status === "waiting" && (
-                            <span className="text-white/30">Waiting for opponent</span>
+                            <span className="text-white/30">Waiting</span>
                           )}
                           {m.status === "active" && (
                             <span className="text-white/30">
-                              {m.profiles?.display_name ? `vs ${m.profiles.display_name}` : "In progress"}
+                              {m.profiles?.display_name ? `vs ${m.profiles.display_name}` : "Playing"}
                             </span>
+                          )}
+                        </span>
+                        <span className="text-right">
+                          {canWatch && (
+                            <button
+                              onClick={() => setSpectatingMatch(spectatingMatch === m.id ? null : m.id)}
+                              className={`font-mono uppercase text-[10px] tracking-wider px-2 py-1 border transition-colors ${
+                                spectatingMatch === m.id
+                                  ? "border-[#FFC700] text-[#FFC700] bg-[#FFC700]/10"
+                                  : "border-[#424242] text-white/40 hover:text-[#FFC700] hover:border-[#FFC700]/30"
+                              }`}
+                            >
+                              {spectatingMatch === m.id ? "Close" : "Watch"}
+                            </button>
                           )}
                         </span>
                       </div>
@@ -950,6 +967,28 @@ export default function DashboardPage() {
                 <EmptyState message="No arena matches yet. Create one or join an open match." />
               )}
             </div>
+
+            {/* Spectator iframe */}
+            {spectatingMatch && profile?.api_token && (
+              <div className="border border-[#FFC700]/30 bg-[#0a0a0a] overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-2 border-b border-[#FFC700]/20 bg-[#FFC700]/5">
+                  <span className="font-mono text-xs text-[#FFC700]/60 uppercase tracking-wider">
+                    Spectating: {spectatingMatch.slice(0, 8)}...
+                  </span>
+                  <button
+                    onClick={() => setSpectatingMatch(null)}
+                    className="font-mono text-xs text-white/40 hover:text-white/60 transition-colors px-2"
+                  >
+                    [Close]
+                  </button>
+                </div>
+                <iframe
+                  src={`${process.env.NEXT_PUBLIC_POLYTOPIA_URL || "http://localhost:3000"}/spectate.html#match_id=${spectatingMatch}&api_token=${profile.api_token}&supabase_url=${process.env.NEXT_PUBLIC_SUPABASE_URL}&anon_key=${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`}
+                  className="w-full h-[600px] border-0"
+                  allow="accelerometer; autoplay"
+                />
+              </div>
+            )}
 
             {/* Open matches */}
             <div className="border border-[#424242] bg-[#0a0a0a]">

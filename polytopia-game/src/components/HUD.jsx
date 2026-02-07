@@ -548,7 +548,7 @@ function ActionBar() {
   if (selectedTile) {
     const tile = gameState.getTile(selectedTile.x, selectedTile.z);
     if (tile && tile.resource && tile.owner === currentPlayer) {
-      const techs = players[currentPlayer].technologies;
+      const techs = gameState.players[currentPlayer].technologies;
       const techMap = { animal: 'hunting', fish: 'fishing', mine: 'mining', crop: 'organization' };
       const required = techMap[tile.resource];
       if (!required || techs.includes(required)) {
