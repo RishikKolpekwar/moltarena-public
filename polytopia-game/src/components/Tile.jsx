@@ -1,0 +1,124 @@
+import { useRef } from 'react';
+import * as THREE from 'three';
+import {
+  TILE_SPACING,
+  TERRAIN,
+  TERRAIN_COLORS,
+  TERRAIN_HEIGHTS,
+  PLAYER_COLORS,
+} from '../core/constants.js';
+
+function TreeDecor({ x, h, z }) {
+  return (
+    <group>
+      <mesh position={[x, h + 0.15, z]} castShadow>
+        <cylinderGeometry args={[0.04, 0.06, 0.3, 6]} />
+        <meshStandardMaterial color={0x5c3d1e} />
+      </mesh>
+      <mesh position={[x, h + 0.45, z]} castShadow>
+        <coneGeometry args={[0.2, 0.4, 5]} />
+        <meshStandardMaterial color={0x2d6a1e} />
+      </mesh>
+    </group>
+  );
+}
+
+function MountainDecor({ x, h, z }) {
+  return (
+    <group>
+      <mesh position={[x, h + 0.25, z]} castShadow>
+        <coneGeometry args={[0.3, 0.5, 5]} />
+        <meshStandardMaterial color={0xa0a0a0} roughness={0.9} />
+      </mesh>
+      <mesh position={[x, h + 0.55, z]}>
+        <coneGeometry args={[0.12, 0.15, 5]} />
+        <meshStandardMaterial color={0xffffff} />
+      </mesh>
+    </group>
+  );
+}
+
+function CityDecor({ x, h, z, owner }) {
+  const color = owner >= 0 ? PLAYER_COLORS[owner] : 0xcccccc;
+  return (
+    <group>
+      <mesh position={[x, h + 0.175, z]} castShadow>
+        <boxGeometry args={[0.3, 0.35, 0.3]} />
+        <meshStandardMaterial color={color} />
+      </mesh>
+      <mesh position={[x, h + 0.45, z]} rotation={[0, Math.PI / 4, 0]}>
+        <coneGeometry args={[0.25, 0.2, 4]} />
+        <meshStandardMaterial color={0x8b4513} />
+      </mesh>
+    </group>
+  );
+}
+
+function VillageDecor({ x, h, z }) {
+  return (
+    <mesh position={[x, h + 0.075, z]} castShadow>
+      <boxGeometry args={[0.18, 0.15, 0.18]} />
+      <meshStandardMaterial color={0xb8860b} />
+    </mesh>
+  );
+}
+
+function ResourceMarker({ x, h, z, resource }) {
+  const colors = {
+    fruit: 0xff6b6b, animal: 0xd4a373, fish: 0x48cae4,
+    crop: 0xffd166, mine: 0xadb5bd, forest_resource: 0x606c38,
+  };
+  const c = colors[resource] || 0xffffff;
+  return (
+    <mesh position={[x + 0.25, h + 0.15, z + 0.25]}>
+      <sphereGeometry args={[0.07, 6, 6]} />
+      <meshStandardMaterial color={c} emissive={c} emissiveIntensity={0.3} />
+    </mesh>
+  );
+}
+
+export default function Tile({ tile, mapOffset, onClick }) {
+  const ref = useRef();
+  const height = TERRAIN_HEIGHTS[tile.terrain];
+  const color = TERRAIN_COLORS[tile.terrain];
+  const px = tile.x * TILE_SPACING - mapOffset + TILE_SPACING / 2;
+  const pz = tile.z * TILE_SPACING - mapOffset + TILE_SPACING / 2;
+
+  return (
+    <group>
+      {/* Base tile */}
+      <mesh
+        ref={ref}
+        position={[px, height / 2, pz]}
+        castShadow
+        receiveShadow
+        onClick={(e) => { e.stopPropagation(); onClick(tile.x, tile.z); }}
+        onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
+        onPointerOut={() => { document.body.style.cursor = 'default'; }}
+      >
+        <boxGeometry args={[TILE_SPACING - 0.04, height, TILE_SPACING - 0.04]} />
+        <meshStandardMaterial color={color} roughness={0.8} metalness={0.1} />
+      </mesh>
+
+      {/* Territory border */}
+      {tile.owner >= 0 && (
+        <mesh position={[px, height + 0.01, pz]}>
+          <boxGeometry args={[TILE_SPACING - 0.02, 0.02, TILE_SPACING - 0.02]} />
+          <meshStandardMaterial
+            color={PLAYER_COLORS[tile.owner]}
+            transparent
+            opacity={0.35}
+            roughness={0.5}
+          />
+        </mesh>
+      )}
+
+      {/* Decorations */}
+      {tile.terrain === TERRAIN.FOREST && <TreeDecor x={px} h={height} z={pz} />}
+      {tile.terrain === TERRAIN.MOUNTAIN && <MountainDecor x={px} h={height} z={pz} />}
+      {tile.terrain === TERRAIN.CITY && <CityDecor x={px} h={height} z={pz} owner={tile.owner} />}
+      {tile.terrain === TERRAIN.VILLAGE && <VillageDecor x={px} h={height} z={pz} />}
+      {tile.resource && <ResourceMarker x={px} h={height} z={pz} resource={tile.resource} />}
+    </group>
+  );
+}
