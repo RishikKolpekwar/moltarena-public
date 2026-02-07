@@ -1,0 +1,159 @@
+import { MAP_SIZE, TERRAIN, RESOURCE, UNIT_STATS } from './constants.js';
+
+export class GameState {
+  constructor(numPlayers = 2) {
+    this.mapSize = MAP_SIZE;
+    this.turn = 1;
+    this.maxTurns = 30;
+    this.currentPlayer = 0;
+    this.numPlayers = numPlayers;
+
+    this.players = Array.from({ length: numPlayers }, (_, i) => ({
+      id: i,
+      stars: 5,
+      starsPerTurn: 1,
+      cities: [],
+      units: [],
+      technologies: [],
+      alive: true,
+    }));
+
+    // 2D grid for O(1) tile lookups
+    this.grid = [];
+    this.tiles = [];
+    this.units = [];
+    this.cities = [];
+
+    this.generateMap();
+    this.placeStartingPositions();
+  }
+
+  generateMap() {
+    this.grid = Array.from({ length: this.mapSize }, () =>
+      Array.from({ length: this.mapSize }, () => null)
+    );
+    this.tiles = [];
+
+    for (let x = 0; x < this.mapSize; x++) {
+      for (let z = 0; z < this.mapSize; z++) {
+        const tile = this.generateTile(x, z);
+        this.grid[x][z] = tile;
+        this.tiles.push(tile);
+      }
+    }
+  }
+
+  generateTile(x, z) {
+    const distFromCenter = Math.sqrt(
+      Math.pow(x - this.mapSize / 2, 2) + Math.pow(z - this.mapSize / 2, 2)
+    );
+
+    if (distFromCenter > this.mapSize * 0.45) {
+      return { x, z, terrain: TERRAIN.WATER, resource: null, building: null, owner: -1 };
+    }
+
+    if (distFromCenter > this.mapSize * 0.4) {
+      if (Math.random() < 0.5) {
+        return { x, z, terrain: TERRAIN.SHALLOW_WATER, resource: null, building: null, owner: -1 };
+      }
+      return { x, z, terrain: TERRAIN.WATER, resource: null, building: null, owner: -1 };
+    }
+
+    const r = Math.random();
+    let terrain;
+    if (r < 0.4) terrain = TERRAIN.FIELD;
+    else if (r < 0.65) terrain = TERRAIN.FOREST;
+    else if (r < 0.8) terrain = TERRAIN.MOUNTAIN;
+    else if (r < 0.88) terrain = TERRAIN.VILLAGE;
+    else terrain = TERRAIN.FIELD;
+
+    let resource = null;
+    if (terrain === TERRAIN.FIELD && Math.random() < 0.3) {
+      resource = Math.random() < 0.5 ? RESOURCE.FRUIT : RESOURCE.CROP;
+    } else if (terrain === TERRAIN.FOREST && Math.random() < 0.25) {
+      resource = RESOURCE.ANIMAL;
+    } else if (terrain === TERRAIN.MOUNTAIN && Math.random() < 0.3) {
+      resource = RESOURCE.MINE;
+    }
+
+    return { x, z, terrain, resource, building: null, owner: -1 };
+  }
+
+  getTile(x, z) {
+    if (x < 0 || x >= this.mapSize || z < 0 || z >= this.mapSize) return null;
+    return this.grid[x][z];
+  }
+
+  placeStartingPositions() {
+    const positions = [
+      { x: 2, z: 2 },
+      { x: this.mapSize - 3, z: this.mapSize - 3 },
+      { x: 2, z: this.mapSize - 3 },
+      { x: this.mapSize - 3, z: 2 },
+    ];
+
+    for (let i = 0; i < this.numPlayers; i++) {
+      const pos = positions[i];
+
+      // Clear area around start for fair play
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const tile = this.getTile(pos.x + dx, pos.z + dz);
+          if (tile) {
+            if (tile.terrain === TERRAIN.WATER || tile.terrain === TERRAIN.SHALLOW_WATER) {
+              tile.terrain = TERRAIN.FIELD;
+            }
+            if (tile.terrain === TERRAIN.MOUNTAIN) {
+              tile.terrain = TERRAIN.FIELD;
+            }
+            tile.owner = i;
+          }
+        }
+      }
+
+      const tile = this.getTile(pos.x, pos.z);
+      tile.terrain = TERRAIN.CITY;
+      tile.owner = i;
+      tile.resource = null;
+
+      this.cities.push({
+        x: pos.x,
+        z: pos.z,
+        owner: i,
+        level: 1,
+        population: 0,
+        maxPopulation: 2,
+        isCapital: true,
+        walls: false,
+      });
+
+      // Place warrior adjacent (try z+1, then z-1, then x+1)
+      let wx = pos.x, wz = pos.z + 1;
+      const wTile = this.getTile(wx, wz);
+      if (!wTile || wTile.terrain === TERRAIN.WATER) {
+        wz = pos.z - 1;
+      }
+
+      this.units.push({
+        id: `unit_${i}_0`,
+        type: 'warrior',
+        owner: i,
+        x: wx,
+        z: wz,
+        hp: UNIT_STATS.warrior.hp,
+        maxHp: UNIT_STATS.warrior.hp,
+        moved: false,
+        attacked: false,
+        veteran: false,
+        fortified: false,
+        wasIdle: false,
+      });
+
+      this.players[i].cities.push({ x: pos.x, z: pos.z });
+    }
+  }
+
+  getUnitsAt(x, z) {
+    return this.units.filter(u => u.x === x && u.z === z && u.hp > 0);
+  }
+}
