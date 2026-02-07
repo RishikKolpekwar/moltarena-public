@@ -226,7 +226,7 @@ const TECH_TREE_LAYOUT = {
   hunting:      { angle: 150, dist: 1 },
   organization: { angle: 330, dist: 1 },
   riding:       { angle: 30, dist: 1 },
-  archery:      { angle: 135, dist: 1.25 }, // further down-right
+  archery:      { angle: 70, dist: 1.25 },  // down-right
   // Middle ring (Tier 2)
   shields:      { angle: 230, dist: 2 },
   mining:       { angle: 170, dist: 2 },
@@ -236,7 +236,7 @@ const TECH_TREE_LAYOUT = {
   mathematics:  { angle: 350, dist: 3 },
   // Outermost ring (Tier 4)
   chivalry:     { angle: 50, dist: 3.5 },
-  navigation:   { angle: 250, dist: 5 },   // further down
+  navigation:   { angle: 110, dist: 4.5 },  // down (positive sin = downward in screen coords)
   construction: { angle: 320, dist: 3.5 },
 };
 

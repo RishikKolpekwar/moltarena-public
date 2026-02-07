@@ -8,15 +8,19 @@ import {
   PLAYER_COLORS,
 } from '../core/constants.js';
 
+// Offset decorations to back-left corner so units in center stay visible
+const DECOR_DX = -0.25;
+const DECOR_DZ = -0.25;
+
 function TreeDecor({ x, h, z }) {
   return (
     <group>
-      <mesh position={[x, h + 0.15, z]} castShadow>
-        <cylinderGeometry args={[0.04, 0.06, 0.3, 6]} />
+      <mesh position={[x + DECOR_DX, h + 0.15, z + DECOR_DZ]} castShadow>
+        <cylinderGeometry args={[0.03, 0.05, 0.25, 6]} />
         <meshStandardMaterial color={0x5c3d1e} />
       </mesh>
-      <mesh position={[x, h + 0.45, z]} castShadow>
-        <coneGeometry args={[0.2, 0.4, 5]} />
+      <mesh position={[x + DECOR_DX, h + 0.4, z + DECOR_DZ]} castShadow>
+        <coneGeometry args={[0.16, 0.35, 5]} />
         <meshStandardMaterial color={0x2d6a1e} />
       </mesh>
     </group>
@@ -26,12 +30,12 @@ function TreeDecor({ x, h, z }) {
 function MountainDecor({ x, h, z }) {
   return (
     <group>
-      <mesh position={[x, h + 0.25, z]} castShadow>
-        <coneGeometry args={[0.3, 0.5, 5]} />
+      <mesh position={[x + DECOR_DX, h + 0.2, z + DECOR_DZ]} castShadow>
+        <coneGeometry args={[0.22, 0.4, 5]} />
         <meshStandardMaterial color={0xa0a0a0} roughness={0.9} />
       </mesh>
-      <mesh position={[x, h + 0.55, z]}>
-        <coneGeometry args={[0.12, 0.15, 5]} />
+      <mesh position={[x + DECOR_DX, h + 0.45, z + DECOR_DZ]}>
+        <coneGeometry args={[0.09, 0.12, 5]} />
         <meshStandardMaterial color={0xffffff} />
       </mesh>
     </group>
@@ -42,12 +46,12 @@ function CityDecor({ x, h, z, owner }) {
   const color = owner >= 0 ? PLAYER_COLORS[owner] : 0xcccccc;
   return (
     <group>
-      <mesh position={[x, h + 0.175, z]} castShadow>
-        <boxGeometry args={[0.3, 0.35, 0.3]} />
+      <mesh position={[x + DECOR_DX, h + 0.15, z + DECOR_DZ]} castShadow>
+        <boxGeometry args={[0.24, 0.3, 0.24]} />
         <meshStandardMaterial color={color} />
       </mesh>
-      <mesh position={[x, h + 0.45, z]} rotation={[0, Math.PI / 4, 0]}>
-        <coneGeometry args={[0.25, 0.2, 4]} />
+      <mesh position={[x + DECOR_DX, h + 0.38, z + DECOR_DZ]} rotation={[0, Math.PI / 4, 0]}>
+        <coneGeometry args={[0.2, 0.16, 4]} />
         <meshStandardMaterial color={0x8b4513} />
       </mesh>
     </group>
@@ -56,8 +60,8 @@ function CityDecor({ x, h, z, owner }) {
 
 function VillageDecor({ x, h, z }) {
   return (
-    <mesh position={[x, h + 0.075, z]} castShadow>
-      <boxGeometry args={[0.18, 0.15, 0.18]} />
+    <mesh position={[x + DECOR_DX, h + 0.065, z + DECOR_DZ]} castShadow>
+      <boxGeometry args={[0.15, 0.13, 0.15]} />
       <meshStandardMaterial color={0xb8860b} />
     </mesh>
   );
@@ -70,7 +74,7 @@ function ResourceMarker({ x, h, z, resource }) {
   };
   const c = colors[resource] || 0xffffff;
   return (
-    <mesh position={[x + 0.25, h + 0.15, z + 0.25]}>
+    <mesh position={[x + 0.28, h + 0.15, z + 0.28]}>
       <sphereGeometry args={[0.07, 6, 6]} />
       <meshStandardMaterial color={c} emissive={c} emissiveIntensity={0.3} />
     </mesh>

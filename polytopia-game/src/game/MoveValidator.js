@@ -4,6 +4,12 @@ export class MoveValidator {
   /**
    * BFS to find all reachable tiles for a unit.
    * Units can path THROUGH friendly units but NOT end on them.
+   *
+   * Polytopia movement rule: a unit can ALWAYS enter any adjacent passable
+   * tile as its first step, even if the tile's cost exceeds remaining movement.
+   * This means warriors (movement 1) can enter forests (cost 2) and mountains
+   * with climbing (cost 2). Multi-tile movers (riders, knights) check cost
+   * normally for steps beyond the first.
    */
   getValidMoves(unit, gameState) {
     if (unit.moved) return [];
@@ -36,12 +42,19 @@ export class MoveValidator {
         // Check terrain passability
         let moveCost = TERRAIN_MOVE_COST[tile.terrain];
         if (tile.terrain === TERRAIN.MOUNTAIN && hasClimbing) {
-          moveCost = 1;
+          moveCost = 2; // mountains with climbing cost heavy but are passable
         }
         if (moveCost === Infinity) continue;
 
-        const totalCost = current.cost + moveCost;
-        if (totalCost > maxMove) continue;
+        let totalCost = current.cost + moveCost;
+
+        // Polytopia rule: first step always allowed to any passable tile.
+        // Clamp cost to at least maxMove so the unit stops after entering.
+        if (current.cost === 0 && totalCost > maxMove) {
+          totalCost = maxMove; // uses all movement
+        } else if (totalCost > maxMove) {
+          continue; // subsequent steps must fit within remaining movement
+        }
 
         const key = `${next.x},${next.z}`;
         if (visited.has(key) && visited.get(key) <= totalCost) continue;
