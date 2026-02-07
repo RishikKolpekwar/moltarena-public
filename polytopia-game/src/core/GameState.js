@@ -8,13 +8,19 @@ export class GameState {
     this.currentPlayer = 0;
     this.numPlayers = numPlayers;
 
+    // Starting techs per player so they can train more than just warriors
+    const startingTechs = [
+      ['archery'],   // P1 starts with archery (can train archers)
+      ['riding'],    // P2 starts with riding (can train riders)
+    ];
+
     this.players = Array.from({ length: numPlayers }, (_, i) => ({
       id: i,
-      stars: 5,
+      stars: 10,
       starsPerTurn: 1,
       cities: [],
       units: [],
-      technologies: [],
+      technologies: [...(startingTechs[i] || [])],
       alive: true,
     }));
 
@@ -127,7 +133,7 @@ export class GameState {
         walls: false,
       });
 
-      // Place warrior adjacent (try z+1, then z-1, then x+1)
+      // Place warrior adjacent (z+1)
       let wx = pos.x, wz = pos.z + 1;
       const wTile = this.getTile(wx, wz);
       if (!wTile || wTile.terrain === TERRAIN.WATER) {
@@ -149,11 +155,76 @@ export class GameState {
         wasIdle: false,
       });
 
+      // Place second warrior adjacent (x+1)
+      let w2x = pos.x + 1, w2z = pos.z;
+      const w2Tile = this.getTile(w2x, w2z);
+      if (!w2Tile || w2Tile.terrain === TERRAIN.WATER) {
+        w2x = pos.x - 1;
+      }
+
+      this.units.push({
+        id: `unit_${i}_1`,
+        type: 'warrior',
+        owner: i,
+        x: w2x,
+        z: w2z,
+        hp: UNIT_STATS.warrior.hp,
+        maxHp: UNIT_STATS.warrior.hp,
+        moved: false,
+        attacked: false,
+        veteran: false,
+        fortified: false,
+        wasIdle: false,
+      });
+
       this.players[i].cities.push({ x: pos.x, z: pos.z });
     }
   }
 
   getUnitsAt(x, z) {
     return this.units.filter(u => u.x === x && u.z === z && u.hp > 0);
+  }
+
+  computeVisibility(playerId) {
+    const visible = new Set();
+    const radius = 2;
+
+    const reveal = (cx, cz) => {
+      for (let dx = -radius; dx <= radius; dx++) {
+        for (let dz = -radius; dz <= radius; dz++) {
+          const nx = cx + dx;
+          const nz = cz + dz;
+          if (nx >= 0 && nx < this.mapSize && nz >= 0 && nz < this.mapSize) {
+            visible.add(`${nx},${nz}`);
+          }
+        }
+      }
+    };
+
+    // Reveal around owned tiles
+    for (const tile of this.tiles) {
+      if (tile.owner === playerId) {
+        reveal(tile.x, tile.z);
+      }
+    }
+
+    // Reveal around units
+    for (const unit of this.units) {
+      if (unit.owner === playerId && unit.hp > 0) {
+        reveal(unit.x, unit.z);
+      }
+    }
+
+    return visible;
+  }
+
+  computeScore(playerId) {
+    let score = 0;
+    const p = this.players[playerId];
+    score += this.cities.filter(c => c.owner === playerId).length * 100;
+    score += this.units.filter(u => u.owner === playerId && u.hp > 0).length * 10;
+    score += p.technologies.length * 20;
+    score += p.stars;
+    return score;
   }
 }

@@ -23,6 +23,8 @@ export const useGameStore = create((set, get) => ({
   log: [],
   gameOver: false,
   winner: -1,
+  visibility: gameState.computeVisibility(0),
+  score: gameState.computeScore(0),
 
   // Interaction state
   interactionMode: INTERACTION.IDLE,
@@ -32,7 +34,8 @@ export const useGameStore = create((set, get) => ({
   validMoves: [],
   attackTargets: [],
   openMenu: null,
-  turnFlash: null, // { player, color }
+  turnFlash: null,
+  techTreeOpen: false,
 
   // Sync from gameState into reactive state
   sync() {
@@ -48,6 +51,8 @@ export const useGameStore = create((set, get) => ({
       log: [...ah.log],
       gameOver: ah.gameOver,
       winner: ah.winner,
+      visibility: gs.computeVisibility(gs.currentPlayer),
+      score: gs.computeScore(gs.currentPlayer),
     });
   },
 
@@ -180,5 +185,9 @@ export const useGameStore = create((set, get) => ({
 
   setOpenMenu(menu) {
     set({ openMenu: get().openMenu === menu ? null : menu });
+  },
+
+  toggleTechTree() {
+    set({ techTreeOpen: !get().techTreeOpen, openMenu: null });
   },
 }));

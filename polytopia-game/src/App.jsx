@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, Suspense } from 'react';
 import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -27,7 +27,7 @@ export default function App() {
   }, [endTurn, deselect, gameOver]);
 
   return (
-    <div style={{ width: '100vw', height: '100vh', background: '#1a1a2e' }}>
+    <div style={{ width: '100vw', height: '100vh', background: '#050510' }}>
       <Canvas
         shadows
         camera={{ position: [8, 12, 14], fov: 50, near: 0.1, far: 100 }}
@@ -38,8 +38,10 @@ export default function App() {
         }}
         onPointerMissed={() => deselect()}
       >
-        <fog attach="fog" args={['#1a1a2e', 20, 35]} />
-        <GameScene />
+        <color attach="background" args={['#050510']} />
+        <Suspense fallback={null}>
+          <GameScene />
+        </Suspense>
         <OrbitControls
           target={[0, 0, 0]}
           enablePan

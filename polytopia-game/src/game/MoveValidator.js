@@ -3,7 +3,7 @@ import { TERRAIN, TERRAIN_MOVE_COST, UNIT_STATS } from '../core/constants.js';
 export class MoveValidator {
   /**
    * BFS to find all reachable tiles for a unit.
-   * Returns array of { x, z, cost } for valid destinations.
+   * Units can path THROUGH friendly units but NOT end on them.
    */
   getValidMoves(unit, gameState) {
     if (unit.moved) return [];
@@ -53,14 +53,16 @@ export class MoveValidator {
         );
         if (enemyOnTile) continue;
 
-        // Can't stack with friendly units
+        // Always add to queue (can path through friendly units)
+        queue.push({ x: next.x, z: next.z, cost: totalCost });
+
+        // But can't end on friendly units
         const friendlyOnTile = gameState.units.find(
           u => u.x === next.x && u.z === next.z && u.owner === unit.owner && u.id !== unit.id && u.hp > 0
         );
-        if (friendlyOnTile) continue;
-
-        validMoves.push({ x: next.x, z: next.z });
-        queue.push({ x: next.x, z: next.z, cost: totalCost });
+        if (!friendlyOnTile) {
+          validMoves.push({ x: next.x, z: next.z });
+        }
       }
     }
 

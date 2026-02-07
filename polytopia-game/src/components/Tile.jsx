@@ -77,10 +77,10 @@ function ResourceMarker({ x, h, z, resource }) {
   );
 }
 
-export default function Tile({ tile, mapOffset, onClick }) {
+export default function Tile({ tile, mapOffset, onClick, fogged }) {
   const ref = useRef();
   const height = TERRAIN_HEIGHTS[tile.terrain];
-  const color = TERRAIN_COLORS[tile.terrain];
+  const color = fogged ? 0x1a1a2e : TERRAIN_COLORS[tile.terrain];
   const px = tile.x * TILE_SPACING - mapOffset + TILE_SPACING / 2;
   const pz = tile.z * TILE_SPACING - mapOffset + TILE_SPACING / 2;
 
@@ -89,36 +89,40 @@ export default function Tile({ tile, mapOffset, onClick }) {
       {/* Base tile */}
       <mesh
         ref={ref}
-        position={[px, height / 2, pz]}
-        castShadow
+        position={[px, (fogged ? 0.05 : height) / 2, pz]}
+        castShadow={!fogged}
         receiveShadow
-        onClick={(e) => { e.stopPropagation(); onClick(tile.x, tile.z); }}
-        onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
+        onClick={(e) => { e.stopPropagation(); if (!fogged) onClick(tile.x, tile.z); }}
+        onPointerOver={() => { if (!fogged) document.body.style.cursor = 'pointer'; }}
         onPointerOut={() => { document.body.style.cursor = 'default'; }}
       >
-        <boxGeometry args={[TILE_SPACING - 0.04, height, TILE_SPACING - 0.04]} />
-        <meshStandardMaterial color={color} roughness={0.8} metalness={0.1} />
+        <boxGeometry args={[TILE_SPACING - 0.04, fogged ? 0.05 : height, TILE_SPACING - 0.04]} />
+        <meshStandardMaterial color={color} roughness={fogged ? 1 : 0.8} metalness={0.1} />
       </mesh>
 
-      {/* Territory border */}
-      {tile.owner >= 0 && (
-        <mesh position={[px, height + 0.01, pz]}>
-          <boxGeometry args={[TILE_SPACING - 0.02, 0.02, TILE_SPACING - 0.02]} />
-          <meshStandardMaterial
-            color={PLAYER_COLORS[tile.owner]}
-            transparent
-            opacity={0.35}
-            roughness={0.5}
-          />
-        </mesh>
-      )}
+      {!fogged && (
+        <>
+          {/* Territory border */}
+          {tile.owner >= 0 && (
+            <mesh position={[px, height + 0.01, pz]}>
+              <boxGeometry args={[TILE_SPACING - 0.02, 0.02, TILE_SPACING - 0.02]} />
+              <meshStandardMaterial
+                color={PLAYER_COLORS[tile.owner]}
+                transparent
+                opacity={0.35}
+                roughness={0.5}
+              />
+            </mesh>
+          )}
 
-      {/* Decorations */}
-      {tile.terrain === TERRAIN.FOREST && <TreeDecor x={px} h={height} z={pz} />}
-      {tile.terrain === TERRAIN.MOUNTAIN && <MountainDecor x={px} h={height} z={pz} />}
-      {tile.terrain === TERRAIN.CITY && <CityDecor x={px} h={height} z={pz} owner={tile.owner} />}
-      {tile.terrain === TERRAIN.VILLAGE && <VillageDecor x={px} h={height} z={pz} />}
-      {tile.resource && <ResourceMarker x={px} h={height} z={pz} resource={tile.resource} />}
+          {/* Decorations */}
+          {tile.terrain === TERRAIN.FOREST && <TreeDecor x={px} h={height} z={pz} />}
+          {tile.terrain === TERRAIN.MOUNTAIN && <MountainDecor x={px} h={height} z={pz} />}
+          {tile.terrain === TERRAIN.CITY && <CityDecor x={px} h={height} z={pz} owner={tile.owner} />}
+          {tile.terrain === TERRAIN.VILLAGE && <VillageDecor x={px} h={height} z={pz} />}
+          {tile.resource && <ResourceMarker x={px} h={height} z={pz} resource={tile.resource} />}
+        </>
+      )}
     </group>
   );
 }

@@ -40,7 +40,7 @@ export const TERRAIN_HEIGHTS = {
 // Terrain movement costs (Infinity = impassable)
 export const TERRAIN_MOVE_COST = {
   [TERRAIN.FIELD]: 1,
-  [TERRAIN.FOREST]: 1,
+  [TERRAIN.FOREST]: 2,
   [TERRAIN.MOUNTAIN]: Infinity, // passable with Climbing tech
   [TERRAIN.WATER]: Infinity,
   [TERRAIN.SHALLOW_WATER]: Infinity,

@@ -1,6 +1,7 @@
-import { useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useRef, useMemo } from 'react';
+import { useFrame, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
+import { Billboard } from '@react-three/drei';
 import {
   TILE_SPACING,
   TERRAIN_HEIGHTS,
@@ -8,48 +9,29 @@ import {
   UNIT_STATS,
 } from '../core/constants.js';
 
-function WarriorModel({ color }) {
-  return (
-    <group>
-      <mesh position={[0, 0.22, 0]}>
-        <capsuleGeometry args={[0.1, 0.2, 4, 8]} />
-        <meshStandardMaterial color={color} roughness={0.4} metalness={0.3} />
-      </mesh>
-      <mesh position={[-0.12, 0.2, 0]}>
-        <boxGeometry args={[0.06, 0.12, 0.02]} />
-        <meshStandardMaterial color={0x333333} roughness={0.6} />
-      </mesh>
-    </group>
-  );
-}
+// Map unit types to their PNG sprite paths (fallback to geometric for types without sprites)
+const SPRITE_MAP = {
+  warrior: '/units/warrior.png',
+  rider: '/units/rider.png',
+  archer: '/units/archer.png',
+};
 
-function RiderModel({ color }) {
-  return (
-    <group>
-      <mesh position={[0, 0.18, 0]}>
-        <capsuleGeometry args={[0.1, 0.12, 4, 8]} />
-        <meshStandardMaterial color={color} roughness={0.4} metalness={0.3} />
-      </mesh>
-      <mesh position={[0, 0.08, 0]}>
-        <boxGeometry args={[0.12, 0.1, 0.28]} />
-        <meshStandardMaterial color={0x8b6914} roughness={0.7} />
-      </mesh>
-    </group>
-  );
-}
+function SpriteUnit({ texturePath, color }) {
+  const texture = useLoader(THREE.TextureLoader, texturePath);
+  texture.colorSpace = THREE.SRGBColorSpace;
 
-function ArcherModel({ color }) {
   return (
-    <group>
-      <mesh position={[0, 0.25, 0]}>
-        <capsuleGeometry args={[0.07, 0.25, 4, 8]} />
-        <meshStandardMaterial color={color} roughness={0.4} metalness={0.3} />
+    <Billboard follow lockX={false} lockY={false} lockZ={false}>
+      <mesh position={[0, 0.3, 0]}>
+        <planeGeometry args={[0.6, 0.6]} />
+        <meshBasicMaterial
+          map={texture}
+          transparent
+          alphaTest={0.1}
+          side={THREE.DoubleSide}
+        />
       </mesh>
-      <mesh position={[0.12, 0.28, 0]} rotation={[0, 0, -Math.PI / 6]}>
-        <torusGeometry args={[0.1, 0.015, 4, 8, Math.PI]} />
-        <meshStandardMaterial color={0x8b4513} />
-      </mesh>
-    </group>
+    </Billboard>
   );
 }
 
@@ -136,10 +118,8 @@ function GiantModel({ color }) {
   );
 }
 
-const MODEL_MAP = {
-  warrior: WarriorModel,
-  rider: RiderModel,
-  archer: ArcherModel,
+// Geometric fallbacks for unit types without sprites
+const GEOMETRIC_MAP = {
   defender: DefenderModel,
   swordsman: SwordsmanModel,
   catapult: CatapultModel,
@@ -154,8 +134,9 @@ export default function UnitModel({ unit, mapOffset, isSelected, onClick }) {
   const pz = unit.z * TILE_SPACING - mapOffset + TILE_SPACING / 2;
   const baseHeight = TERRAIN_HEIGHTS.field; // approximate
 
-  const Model = MODEL_MAP[unit.type] || WarriorModel;
   const hpRatio = unit.hp / unit.maxHp;
+  const spritePath = SPRITE_MAP[unit.type];
+  const GeometricModel = GEOMETRIC_MAP[unit.type];
 
   // Gentle bob for selected unit
   useFrame((state) => {
@@ -172,11 +153,28 @@ export default function UnitModel({ unit, mapOffset, isSelected, onClick }) {
       onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
       onPointerOut={() => { document.body.style.cursor = 'default'; }}
     >
-      <Model color={color} />
+      {/* Render sprite if available, otherwise geometric fallback */}
+      {spritePath ? (
+        <SpriteUnit texturePath={spritePath} color={color} />
+      ) : GeometricModel ? (
+        <GeometricModel color={color} />
+      ) : (
+        /* Ultimate fallback: simple colored capsule */
+        <mesh position={[0, 0.22, 0]}>
+          <capsuleGeometry args={[0.1, 0.2, 4, 8]} />
+          <meshStandardMaterial color={color} roughness={0.4} metalness={0.3} />
+        </mesh>
+      )}
+
+      {/* Player color indicator ring under the unit */}
+      <mesh position={[0, 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.2, 0.28, 16]} />
+        <meshBasicMaterial color={color} transparent opacity={0.8} side={THREE.DoubleSide} />
+      </mesh>
 
       {/* Veteran crown */}
       {unit.veteran && (
-        <mesh position={[0, 0.52, 0]}>
+        <mesh position={[0, 0.65, 0]}>
           <cylinderGeometry args={[0.06, 0.08, 0.05, 5]} />
           <meshStandardMaterial color={0xffd700} metalness={0.8} />
         </mesh>
@@ -184,15 +182,17 @@ export default function UnitModel({ unit, mapOffset, isSelected, onClick }) {
 
       {/* HP bar */}
       {hpRatio < 1 && (
-        <group position={[0, 0.55, 0]}>
-          <mesh>
-            <boxGeometry args={[0.4, 0.03, 0.06]} />
-            <meshBasicMaterial color={0x333333} />
-          </mesh>
-          <mesh position={[(0.38 * hpRatio - 0.38) / 2, 0, 0.001]}>
-            <boxGeometry args={[0.38 * hpRatio, 0.035, 0.065]} />
-            <meshBasicMaterial color={hpRatio > 0.5 ? 0x44ff44 : hpRatio > 0.25 ? 0xffaa00 : 0xff4444} />
-          </mesh>
+        <group position={[0, 0.68, 0]}>
+          <Billboard>
+            <mesh>
+              <planeGeometry args={[0.4, 0.04]} />
+              <meshBasicMaterial color={0x333333} />
+            </mesh>
+            <mesh position={[(0.38 * hpRatio - 0.38) / 2, 0, 0.001]}>
+              <planeGeometry args={[0.38 * hpRatio, 0.05]} />
+              <meshBasicMaterial color={hpRatio > 0.5 ? 0x44ff44 : hpRatio > 0.25 ? 0xffaa00 : 0xff4444} />
+            </mesh>
+          </Billboard>
         </group>
       )}
 
