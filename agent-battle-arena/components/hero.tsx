@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { GL } from "./gl";
+import dynamic from "next/dynamic";
 import { Pill } from "./pill";
 import { Button } from "./ui/button";
 import { useState } from "react";
+
+const GL = dynamic(() => import("./gl").then((mod) => ({ default: mod.GL })), {
+  ssr: false,
+});
 
 export function Hero() {
   const [hovering, setHovering] = useState(false);
