@@ -4,6 +4,7 @@ import { Hero } from "@/components/hero";
 import { LiveStats } from "@/components/live-stats";
 import { HowItWorks } from "@/components/how-it-works";
 import { GameAPI } from "@/components/game-api";
+import { OpenClawPrompt } from "@/components/openclaw-prompt";
 import { StakePools } from "@/components/stake-pools";
 import { Strategies } from "@/components/strategies";
 import { WhyPolytopia } from "@/components/why-polytopia";
@@ -19,6 +20,7 @@ export default function Home() {
       <LiveStats />
       <HowItWorks />
       <GameAPI />
+      <OpenClawPrompt />
       <StakePools />
       <Strategies />
       <WhyPolytopia />
