@@ -69,18 +69,22 @@ function PlayerBadge() {
   const pColor = colorToCSS(PLAYER_COLORS[currentPlayer]);
   return (
     <div style={{
-      position: 'absolute', top: 16, left: 20, display: 'flex', alignItems: 'center', gap: 10,
+      position: 'absolute', top: 12, left: 16, display: 'flex', alignItems: 'center', gap: 10,
       fontFamily: FONT, pointerEvents: 'none',
     }}>
+      <img
+        src="/logo.png"
+        alt="MoltArena"
+        style={{ width: 40, height: 40, filter: 'invert(1)', opacity: 0.85 }}
+      />
       <div style={{
-        width: 36, height: 36, borderRadius: '50%', background: pColor,
-        border: '3px solid rgba(255,255,255,0.3)',
+        width: 32, height: 32, borderRadius: '50%', background: pColor,
+        border: '2px solid rgba(255,255,255,0.3)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: 16, fontWeight: 700, color: '#fff',
+        fontSize: 14, fontWeight: 700, color: '#fff',
       }}>
         P{currentPlayer + 1}
       </div>
-      <div style={{ color: '#888', fontSize: 14, letterSpacing: 1.5, fontWeight: 600 }}>MOLTARENA</div>
     </div>
   );
 }
@@ -222,7 +226,7 @@ const TECH_TREE_LAYOUT = {
   hunting:      { angle: 150, dist: 1 },
   organization: { angle: 330, dist: 1 },
   riding:       { angle: 30, dist: 1 },
-  archery:      { angle: 120, dist: 1.15 }, // down-right a bit (was 110, dist 1)
+  archery:      { angle: 135, dist: 1.25 }, // further down-right
   // Middle ring (Tier 2)
   shields:      { angle: 230, dist: 2 },
   mining:       { angle: 170, dist: 2 },
@@ -232,7 +236,7 @@ const TECH_TREE_LAYOUT = {
   mathematics:  { angle: 350, dist: 3 },
   // Outermost ring (Tier 4)
   chivalry:     { angle: 50, dist: 3.5 },
-  navigation:   { angle: 250, dist: 4.2 }, // way down (was 260, dist 3.5)
+  navigation:   { angle: 250, dist: 5 },   // further down
   construction: { angle: 320, dist: 3.5 },
 };
 
@@ -318,7 +322,7 @@ function TechTreeModal() {
   };
 
   const svgW = 960;
-  const svgH = 960;
+  const svgH = 1100;
 
   return (
     <div

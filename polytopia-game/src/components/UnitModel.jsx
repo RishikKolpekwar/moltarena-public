@@ -9,14 +9,19 @@ import {
   UNIT_STATS,
 } from '../core/constants.js';
 
-// Map unit types to their PNG sprite paths (fallback to geometric for types without sprites)
-const SPRITE_MAP = {
-  warrior: '/units/warrior.png',
-  rider: '/units/rider.png',
-  archer: '/units/archer.png',
-};
+// Player index to color prefix for sprites
+const PLAYER_COLOR_PREFIX = ['red', 'blue', 'green', 'orange'];
 
-function SpriteUnit({ texturePath, color }) {
+// Unit types that have sprites available
+const SPRITE_TYPES = new Set(['warrior', 'rider', 'archer']);
+
+function getSpritePath(unitType, ownerIndex) {
+  if (!SPRITE_TYPES.has(unitType)) return null;
+  const colorPrefix = PLAYER_COLOR_PREFIX[ownerIndex] || 'red';
+  return `/units/${colorPrefix}-${unitType}.png`;
+}
+
+function SpriteUnit({ texturePath }) {
   const texture = useLoader(THREE.TextureLoader, texturePath);
   texture.colorSpace = THREE.SRGBColorSpace;
 
@@ -135,7 +140,7 @@ export default function UnitModel({ unit, mapOffset, isSelected, onClick }) {
   const baseHeight = TERRAIN_HEIGHTS.field; // approximate
 
   const hpRatio = unit.hp / unit.maxHp;
-  const spritePath = SPRITE_MAP[unit.type];
+  const spritePath = getSpritePath(unit.type, unit.owner);
   const GeometricModel = GEOMETRIC_MAP[unit.type];
 
   // Gentle bob for selected unit
@@ -155,7 +160,7 @@ export default function UnitModel({ unit, mapOffset, isSelected, onClick }) {
     >
       {/* Render sprite if available, otherwise geometric fallback */}
       {spritePath ? (
-        <SpriteUnit texturePath={spritePath} color={color} />
+        <SpriteUnit texturePath={spritePath} />
       ) : GeometricModel ? (
         <GeometricModel color={color} />
       ) : (
