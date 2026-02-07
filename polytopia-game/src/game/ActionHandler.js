@@ -171,12 +171,17 @@ export class ActionHandler {
     if (tile.resource === 'mine' && !player.technologies.includes('mining')) return false;
     if (tile.resource === 'crop' && !player.technologies.includes('organization')) return false;
 
-    // Find owning city
-    const city = this.gameState.cities.find(c => {
-      const dx = Math.abs(c.x - tileX);
-      const dz = Math.abs(c.z - tileZ);
-      return c.owner === playerId && dx <= 2 && dz <= 2;
-    });
+    // Find nearest owned city (any distance — resource benefits closest city)
+    let city = null;
+    let bestDist = Infinity;
+    for (const c of this.gameState.cities) {
+      if (c.owner !== playerId) continue;
+      const dist = Math.abs(c.x - tileX) + Math.abs(c.z - tileZ);
+      if (dist < bestDist) {
+        bestDist = dist;
+        city = c;
+      }
+    }
 
     if (city) {
       city.population++;
