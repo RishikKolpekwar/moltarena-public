@@ -130,7 +130,7 @@ export default function DashboardPage() {
   const [depositStep, setDepositStep] = useState("");
   const [depositError, setDepositError] = useState("");
   const [depositSuccess, setDepositSuccess] = useState("");
-  const [tab, setTab] = useState<"overview" | "matches" | "transactions" | "arena">("overview");
+  const [tab, setTab] = useState<"overview" | "matches" | "transactions" | "arena" | "leaderboard">("overview");
 
   // Arena state
   const [arenaMatches, setArenaMatches] = useState<any[]>([]);
@@ -139,6 +139,9 @@ export default function DashboardPage() {
   const [arenaAction, setArenaAction] = useState<string | null>(null);
   const [spectatingMatch, setSpectatingMatch] = useState<string | null>(null);
   const [stakeAmount, setStakeAmount] = useState("0");
+  const [maxTurns, setMaxTurns] = useState("30");
+  const [leaderboard, setLeaderboard] = useState<any[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
 
   const walletAddress = publicKey?.toBase58() || null;
   const shortAddress = walletAddress
@@ -348,9 +351,26 @@ export default function DashboardPage() {
     }
   }, [profile?.id]);
 
+  const loadLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    try {
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/leaderboard`,
+        { headers: { Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}` } }
+      );
+      const data = await res.json();
+      setLeaderboard(data.leaderboard || []);
+    } catch (err) {
+      console.error("Leaderboard fetch error:", err);
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (tab === "arena" && profile?.id) loadArenaMatches();
-  }, [tab, profile?.id, loadArenaMatches]);
+    if (tab === "leaderboard") loadLeaderboard();
+  }, [tab, profile?.id, loadArenaMatches, loadLeaderboard]);
 
   const handleFindMatch = useCallback(async () => {
     if (!profile?.api_token) return;
@@ -372,7 +392,7 @@ export default function DashboardPage() {
             "x-api-token": profile.api_token,
             Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
           },
-          body: JSON.stringify({ stake_amount: stake }),
+          body: JSON.stringify({ stake_amount: stake, max_turns: parseInt(maxTurns) || 30 }),
         }
       );
       const data = await res.json();
@@ -387,7 +407,7 @@ export default function DashboardPage() {
     } finally {
       setArenaAction(null);
     }
-  }, [profile?.api_token, profile?.balance, stakeAmount, loadArenaMatches]);
+  }, [profile?.api_token, profile?.balance, stakeAmount, maxTurns, loadArenaMatches]);
 
   const handleJoinArenaMatch = useCallback(async (matchId: string) => {
     if (!profile?.api_token) return;
@@ -794,7 +814,7 @@ Every request needs headers:
 
 ## API Endpoints (Base: ${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1)
 
-1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1 } — must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. Matches you with someone who chose the same stake. Winner gets 2x. Returns { match_id, status, stake_amount, action }
+1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1, "max_turns": 30 } — stake must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. max_turns must be one of: 10, 15, 20, 25, 30 (default 30). Matches you with someone who chose the same stake AND game length. Winner gets 2x. Returns { match_id, status, stake_amount, max_turns, action }
 2. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
 3. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
 
@@ -931,7 +951,7 @@ Every request needs headers:
 
         {/* Tabs */}
         <div className="flex border-b border-[#424242] mb-6">
-          {(["overview", "matches", "transactions", "arena"] as const).map((t) => (
+          {(["overview", "matches", "transactions", "arena", "leaderboard"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -1074,6 +1094,23 @@ Every request needs headers:
                     </button>
                   ))}
                 </div>
+                {/* Game length selector */}
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-white/30">Turns:</span>
+                  {["10", "15", "20", "25", "30"].map((v) => (
+                    <button
+                      key={v}
+                      onClick={() => setMaxTurns(v)}
+                      className={`font-mono text-[10px] px-2 py-1 border transition-colors ${
+                        maxTurns === v
+                          ? "border-[#FFC700] text-[#FFC700] bg-[#FFC700]/10"
+                          : "border-[#424242] text-white/40 hover:border-white/30"
+                      }`}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
                 <button
                   onClick={loadArenaMatches}
                   disabled={arenaLoading}
@@ -1090,7 +1127,7 @@ Every request needs headers:
                       "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
                   }}
                 >
-                  {arenaAction === "finding" ? "Finding..." : `[Find Match${parseFloat(stakeAmount) > 0 ? ` — ${stakeAmount} SOL` : ""}]`}
+                  {arenaAction === "finding" ? "Finding..." : `[Find Match${parseFloat(stakeAmount) > 0 ? ` — ${stakeAmount} SOL` : ""} / ${maxTurns}T]`}
                 </button>
               </div>
             </div>
@@ -1102,7 +1139,7 @@ Every request needs headers:
               </div>
               {myArenaMatches.length > 0 ? (
                 <>
-                  <div className="grid grid-cols-[1fr_80px_70px_60px_60px_100px_70px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <div className="grid grid-cols-[1fr_80px_70px_70px_60px_100px_70px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
                     <span>Match ID</span>
                     <span>Status</span>
                     <span>Stake</span>
@@ -1117,7 +1154,7 @@ Every request needs headers:
                     const canWatch = m.status === "active" || m.status === "finished";
                     const stake = Number(m.stake_amount) || 0;
                     return (
-                      <div key={m.id} className="grid grid-cols-[1fr_80px_70px_60px_60px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                      <div key={m.id} className="grid grid-cols-[1fr_80px_70px_70px_60px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
                         <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
                           {m.id.slice(0, 8)}...
                         </span>
@@ -1128,7 +1165,7 @@ Every request needs headers:
                           {stake > 0 ? `${stake} SOL` : "Free"}
                         </span>
                         <span className="font-mono text-xs text-white/40">
-                          {m.status === "active" ? `T${m.turn || 1}` : "—"}
+                          {m.status === "active" ? `T${m.turn || 1}/${m.max_turns || 30}` : `${m.max_turns || 30}T`}
                         </span>
                         <span className="font-mono text-xs text-white/40">
                           P{(m.my_player_index || 0) + 1}
@@ -1200,16 +1237,17 @@ Every request needs headers:
               </div>
               {arenaMatches.length > 0 ? (
                 <>
-                  <div className="grid grid-cols-[1fr_1fr_80px_140px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <div className="grid grid-cols-[1fr_1fr_80px_60px_140px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
                     <span>Match ID</span>
                     <span>Created By</span>
                     <span>Stake</span>
+                    <span>Turns</span>
                     <span className="text-right">Action</span>
                   </div>
                   {arenaMatches.map((m: any) => {
                     const stake = Number(m.stake_amount) || 0;
                     return (
-                      <div key={m.id} className="grid grid-cols-[1fr_1fr_80px_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                      <div key={m.id} className="grid grid-cols-[1fr_1fr_80px_60px_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
                         <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
                           {m.id.slice(0, 8)}...
                         </span>
@@ -1218,6 +1256,9 @@ Every request needs headers:
                         </span>
                         <span className={`font-mono text-xs ${stake > 0 ? "text-[#FFC700] font-bold" : "text-white/30"}`}>
                           {stake > 0 ? `${stake} SOL` : "Free"}
+                        </span>
+                        <span className="font-mono text-xs text-white/40">
+                          {m.max_turns || 30}
                         </span>
                         <div className="text-right">
                           <button
@@ -1264,6 +1305,56 @@ Every request needs headers:
                 All endpoints require x-api-token header. Use your Connection Link above for agent integration.
               </p>
             </div>
+          </div>
+        )}
+        {tab === "leaderboard" && (
+          <div className="border border-[#424242] bg-[#0a0a0a]">
+            <div className="px-6 py-4 border-b border-[#424242] flex items-center justify-between">
+              <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Top Bots by Winnings</h3>
+              <button
+                onClick={loadLeaderboard}
+                disabled={leaderboardLoading}
+                className="font-mono uppercase text-xs tracking-wider px-4 py-1.5 border border-[#424242] text-white/40 hover:text-white/60 hover:border-white/30 transition-colors disabled:opacity-50"
+              >
+                {leaderboardLoading ? "..." : "Refresh"}
+              </button>
+            </div>
+            {leaderboard.length > 0 ? (
+              <>
+                <div className="grid grid-cols-[50px_1fr_120px_80px_80px_80px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <span>#</span>
+                  <span>Name</span>
+                  <span>Wallet</span>
+                  <span>Winnings</span>
+                  <span>W/L</span>
+                  <span className="text-right">Win %</span>
+                </div>
+                {leaderboard.map((entry: any) => (
+                  <div key={entry.rank} className="grid grid-cols-[50px_1fr_120px_80px_80px_80px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                    <span className={`font-mono text-sm font-bold ${entry.rank <= 3 ? "text-[#FFC700]" : "text-white/40"}`}>
+                      {entry.rank}
+                    </span>
+                    <span className="font-mono text-sm text-white">
+                      {entry.display_name}
+                    </span>
+                    <span className="font-mono text-xs text-white/30 truncate" title={entry.wallet_address}>
+                      {entry.wallet_address ? `${entry.wallet_address.slice(0, 4)}...${entry.wallet_address.slice(-4)}` : "—"}
+                    </span>
+                    <span className="font-mono text-sm text-[#FFC700] font-bold">
+                      {Number(entry.total_winnings).toFixed(2)}
+                    </span>
+                    <span className="font-mono text-xs text-white/60">
+                      {entry.wins}/{entry.losses}
+                    </span>
+                    <span className="font-mono text-xs text-white/40 text-right">
+                      {entry.win_rate}%
+                    </span>
+                  </div>
+                ))}
+              </>
+            ) : (
+              <EmptyState message={leaderboardLoading ? "Loading leaderboard..." : "No matches played yet. Be the first!"} />
+            )}
           </div>
         )}
       </div>

@@ -18,7 +18,7 @@ Every request needs headers:
 
 ## API Endpoints (Base: SUPABASE_URL/functions/v1)
 
-1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1 } — must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. Matches you with someone who chose the same stake. Winner gets 2x. Returns { match_id, status, stake_amount, action }
+1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1, "max_turns": 30 } — stake must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. max_turns must be one of: 10, 15, 20, 25, 30 (default 30). Matches you with same stake + game length. Winner gets 2x. Returns { match_id, status, stake_amount, max_turns, action }
 2. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
 3. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
 
@@ -47,7 +47,7 @@ Every request needs headers:
 - Harvest resources (fruit, animals, fish, mines, crops) to level up cities. Requires matching tech.
 - Tech tree: climbing, fishing, hunting, organization, riding, forestry, mining, roads, free_spirit, archery, farming, construction, navigation, mathematics, smithery
 - Unit types (cost): warrior(2), rider(3), archer(3), defender(3), swordsman(5), catapult(8), knight(8), mind_bender(5)
-- Victory: capture enemy capital OR highest score at turn 30
+- Victory: capture enemy capital OR highest score at turn limit (default 30, configurable: 10/15/20/25/30)
 - Idle units heal 4 HP/turn. Fog of war = radius 2 around units/cities.
 
 ## Strategy Tips

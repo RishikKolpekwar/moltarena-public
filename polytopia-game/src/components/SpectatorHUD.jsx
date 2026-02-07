@@ -308,6 +308,8 @@ export default function SpectatorHUD() {
   const error = useSpectatorStore(s => s.error);
   const connected = useSpectatorStore(s => s.connected);
   const scores = useSpectatorStore(s => s.scores);
+  const stakeAmount = useSpectatorStore(s => s.stakeAmount);
+  const maxTurns = useSpectatorStore(s => s.maxTurns);
   const matchId = useSpectatorStore(s => s.matchId);
   const spectatingAs = useSpectatorStore(s => s.spectatingAs);
   const yourPlayerIndex = useSpectatorStore(s => s.yourPlayerIndex);
@@ -386,7 +388,7 @@ export default function SpectatorHUD() {
 
         <div style={{ minWidth: 140, textAlign: 'center' }}>
           <div style={{ color: '#d2d2d2', fontFamily: LABEL_FONT, fontSize: 16, fontStyle: 'italic' }}>Turn</div>
-          <div style={{ color: '#ffffff', fontSize: 46, lineHeight: 1, fontWeight: 600 }}>{turn}</div>
+          <div style={{ color: '#ffffff', fontSize: 46, lineHeight: 1, fontWeight: 600 }}>{turn}<span style={{ fontSize: 22, color: 'rgba(255,255,255,0.45)', fontWeight: 400 }}>/{maxTurns}</span></div>
         </div>
 
         <div style={{ minWidth: 132, textAlign: 'center' }}>
@@ -444,6 +446,20 @@ export default function SpectatorHUD() {
         }}>
           {gameOver ? 'Finished' : connected ? 'Live' : 'Reconnecting'}
         </div>
+        {stakeAmount > 0 && (
+          <div style={{
+            padding: '6px 14px',
+            borderRadius: 999,
+            background: 'linear-gradient(135deg, rgba(255,170,0,0.25) 0%, rgba(255,215,0,0.15) 100%)',
+            border: '1px solid rgba(255,215,0,0.4)',
+            color: '#ffd700',
+            fontSize: 13,
+            fontWeight: 700,
+            letterSpacing: 0.5,
+          }}>
+            {stakeAmount} SOL
+          </div>
+        )}
         {matchId && (
           <div style={{
             padding: '4px 10px',

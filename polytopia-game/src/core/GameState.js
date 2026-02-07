@@ -1,10 +1,10 @@
 import { MAP_SIZE, TERRAIN, RESOURCE, UNIT_STATS } from './constants.js';
 
 export class GameState {
-  constructor(numPlayers = 2) {
+  constructor(numPlayers = 2, maxTurns = 30) {
     this.mapSize = MAP_SIZE;
     this.turn = 1;
-    this.maxTurns = 30;
+    this.maxTurns = maxTurns;
     this.currentPlayer = 0;
     this.numPlayers = numPlayers;
 

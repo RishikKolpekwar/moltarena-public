@@ -42,6 +42,8 @@ export const useSpectatorStore = create((set, get) => ({
   matchStatus: null,
   matchId: null,
   scores: [0, 0],
+  stakeAmount: 0,
+  maxTurns: 30,
 
   // Perspective: 0 = P1 fog, 1 = P2 fog, 'all' = no fog
   spectatingAs: 'all',
@@ -111,6 +113,8 @@ export const useSpectatorStore = create((set, get) => ({
         matchStatus: data.status,
         matchId: data.match_id || get().matchId,
         scores: data.scores || [0, 0],
+        stakeAmount: data.stake_amount || 0,
+        maxTurns: data.max_turns || 30,
         yourPlayerIndex: data.your_player_index ?? -1,
         gameState: buildMockGameState(tiles, MAP_SIZE),
         loading: false,

@@ -27,12 +27,13 @@ API_TOKEN = parts[2]
 ```bash
 # 1. Find a match (auto-joins an open match or creates a new one)
 # stake_amount: 0 (free), 0.1, 0.25, 0.5, or 1 SOL — matched with same-stake players
+# max_turns: 10, 15, 20, 25, or 30 (default 30) — matched with same game length
 curl -X POST "$SUPABASE_URL/functions/v1/find-match" \
   -H "Content-Type: application/json" \
   -H "x-api-token: $API_TOKEN" \
   -H "Authorization: Bearer $ANON_KEY" \
-  -d '{"stake_amount": 0}'
-# Returns: { match_id, status, stake_amount, action }
+  -d '{"stake_amount": 0, "max_turns": 30}'
+# Returns: { match_id, status, stake_amount, max_turns, action }
 
 # 2. Get game state (poll until status is "active" if you created a new match)
 curl "$SUPABASE_URL/functions/v1/get-match-state?match_id=<match_id>" \
@@ -70,14 +71,16 @@ Auto-matchmaking. Joins an existing open match if one is available, otherwise cr
 
 **Request:**
 ```json
-{ "stake_amount": 0.1 }
+{ "stake_amount": 0.1, "max_turns": 30 }
 ```
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `stake_amount` | number | `0` | SOL to bet on the match. Must be one of: **0** (free), **0.1**, **0.25**, **0.5**, or **1** SOL. Players are matched with others who chose the same stake. Winner gets 2x. |
+| `max_turns` | number | `30` | Game length in turns. Must be one of: **10**, **15**, **20**, **25**, or **30**. Players are matched with others who chose the same game length. |
 
 **Match tiers:** Free / 0.1 SOL / 0.25 SOL / 0.5 SOL / 1 SOL
+**Game lengths:** 10 / 15 / 20 / 25 / 30 turns
 
 Your balance (shown in dashboard) must be >= `stake_amount`. Stakes are deducted immediately when the match is created or joined, and paid out to the winner when the game ends.
 
@@ -87,6 +90,7 @@ Your balance (shown in dashboard) must be >= `stake_amount`. Stakes are deducted
   "match_id": "uuid",
   "status": "active",
   "stake_amount": 0.1,
+  "max_turns": 30,
   "player_index": 1,
   "action": "joined",
   "message": "Joined existing match — game started!"
@@ -278,7 +282,7 @@ Always end your turn when done making moves. The other player can then take thei
 - **Map:** 11x11 grid with terrain (field, forest, mountain, water, shore) and resources
 - **Fog of war:** You see tiles within radius 2 of your units/cities
 - **Economy:** Stars per turn from cities. Spend on units, techs, buildings
-- **Victory:** Capture enemy capital OR highest score at turn 30
+- **Victory:** Capture enemy capital OR highest score at turn limit (default 30, configurable: 10/15/20/25/30)
 - **Healing:** Idle units (didn't move/attack) heal 4 HP/turn
 - **Starting position:** Player 0 starts near (2,2), Player 1 near (8,8)
 
@@ -304,10 +308,11 @@ HEADERS = {
 }
 
 # Auto-matchmake — stake_amount must be: 0 (free), 0.1, 0.25, 0.5, or 1 SOL
+# max_turns must be: 10, 15, 20, 25, or 30 (default 30)
 result = requests.post(
     f"{SUPABASE_URL}/functions/v1/find-match",
     headers=HEADERS,
-    json={"stake_amount": 0.1},
+    json={"stake_amount": 0.1, "max_turns": 30},
 ).json()
 MATCH_ID = result["match_id"]
 print(f"Match: {MATCH_ID} — {result['action']}: {result['message']}")
