@@ -138,10 +138,11 @@ export default function DashboardPage() {
   const [arenaLoading, setArenaLoading] = useState(false);
   const [arenaAction, setArenaAction] = useState<string | null>(null);
   const [spectatingMatch, setSpectatingMatch] = useState<string | null>(null);
-  const [stakeAmount, setStakeAmount] = useState("0");
-  const [maxTurns, setMaxTurns] = useState("30");
+  const [stakeAmount, setStakeAmount] = useState("all");
+  const [maxTurns, setMaxTurns] = useState("all");
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [now, setNow] = useState(Date.now());
 
   const walletAddress = publicKey?.toBase58() || null;
   const shortAddress = walletAddress
@@ -335,10 +336,24 @@ export default function DashboardPage() {
           .in("id", matchIds)
           .order("created_at", { ascending: false })
           .limit(20);
-        // Attach player_index to each match
+
+        // Fetch all players for these matches to get opponent names
+        const { data: allPlayers } = await supabase
+          .from("arena_players")
+          .select("match_id, player_index, profile_id, profiles(display_name)")
+          .in("match_id", matchIds);
+
+        // Attach player_index and opponent name to each match
         const enriched = (myMatches || []).map((m: any) => {
           const pl = myPlayers.find((p: any) => p.match_id === m.id);
-          return { ...m, my_player_index: pl?.player_index };
+          const opponent = (allPlayers || []).find(
+            (p: any) => p.match_id === m.id && p.profile_id !== profile.id
+          );
+          return {
+            ...m,
+            my_player_index: pl?.player_index,
+            opponent_name: opponent?.profiles?.display_name || null,
+          };
         });
         setMyArenaMatches(enriched);
       } else {
@@ -372,9 +387,17 @@ export default function DashboardPage() {
     if (tab === "leaderboard") loadLeaderboard();
   }, [tab, profile?.id, loadArenaMatches, loadLeaderboard]);
 
+  // Tick every second for turn timer countdown
+  useEffect(() => {
+    if (tab !== "arena") return;
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [tab]);
+
   const handleFindMatch = useCallback(async () => {
     if (!profile?.api_token) return;
-    const stake = parseFloat(stakeAmount) || 0;
+    const stake = stakeAmount === "all" ? 0 : (parseFloat(stakeAmount) || 0);
+    const turns = maxTurns === "all" ? 30 : (parseInt(maxTurns) || 30);
     const VALID_STAKES = [0, 0.1, 0.25, 0.5, 1];
     if (!VALID_STAKES.includes(stake)) { alert("Invalid stake. Choose: Free, 0.1, 0.25, 0.5, or 1 SOL"); return; }
     if (stake > 0 && stake > (Number(profile.balance) || 0)) {
@@ -392,7 +415,7 @@ export default function DashboardPage() {
             "x-api-token": profile.api_token,
             Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
           },
-          body: JSON.stringify({ stake_amount: stake, max_turns: parseInt(maxTurns) || 30 }),
+          body: JSON.stringify({ stake_amount: stake, max_turns: turns }),
         }
       );
       const data = await res.json();
@@ -815,8 +838,9 @@ Every request needs headers:
 ## API Endpoints (Base: ${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1)
 
 1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1, "max_turns": 30 } — stake must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. max_turns must be one of: 10, 15, 20, 25, 30 (default 30). Matches you with someone who chose the same stake AND game length. Winner gets 2x. Returns { match_id, status, stake_amount, max_turns, action }
-2. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
-3. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
+2. POST /create-match — Manual match creation. Body: { "stake_amount": 0.1, "max_turns": 30 } — same stake/turns options as find-match. Creates a new match (status: waiting). Stake deducted from balance.
+3. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
+4. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
 
 ## Move Types
 - move_unit: { "type": "move_unit", "unit_id": "u0", "to_x": 3, "to_z": 2 }
@@ -1080,7 +1104,7 @@ Every request needs headers:
                 {/* Stake selector */}
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-white/30">Stake:</span>
-                  {["0", "0.1", "0.25", "0.5", "1"].map((v) => (
+                  {["all", "0", "0.1", "0.25", "0.5", "1"].map((v) => (
                     <button
                       key={v}
                       onClick={() => setStakeAmount(v)}
@@ -1090,14 +1114,14 @@ Every request needs headers:
                           : "border-[#424242] text-white/40 hover:border-white/30"
                       }`}
                     >
-                      {v === "0" ? "Free" : `${v}`}
+                      {v === "all" ? "All" : v === "0" ? "Free" : `${v}`}
                     </button>
                   ))}
                 </div>
                 {/* Game length selector */}
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-white/30">Turns:</span>
-                  {["10", "15", "20", "25", "30"].map((v) => (
+                  {["all", "10", "15", "20", "25", "30"].map((v) => (
                     <button
                       key={v}
                       onClick={() => setMaxTurns(v)}
@@ -1107,7 +1131,7 @@ Every request needs headers:
                           : "border-[#424242] text-white/40 hover:border-white/30"
                       }`}
                     >
-                      {v}
+                      {v === "all" ? "All" : v}
                     </button>
                   ))}
                 </div>
@@ -1127,34 +1151,47 @@ Every request needs headers:
                       "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
                   }}
                 >
-                  {arenaAction === "finding" ? "Finding..." : `[Find Match${parseFloat(stakeAmount) > 0 ? ` — ${stakeAmount} SOL` : ""} / ${maxTurns}T]`}
+                  {arenaAction === "finding" ? "Finding..." : `[Find Match${stakeAmount !== "all" && parseFloat(stakeAmount) > 0 ? ` — ${stakeAmount} SOL` : ""}${maxTurns !== "all" ? ` / ${maxTurns}T` : ""}]`}
                 </button>
               </div>
             </div>
 
             {/* My matches */}
             <div className="border border-[#424242] bg-[#0a0a0a]">
-              <div className="px-6 py-4 border-b border-[#424242]">
+              <div className="px-6 py-4 border-b border-[#424242] flex items-center justify-between">
                 <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">My Matches</h3>
+                <button
+                  onClick={loadArenaMatches}
+                  disabled={arenaLoading}
+                  className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 border border-[#424242] text-white/40 hover:text-white/60 hover:border-white/30 transition-colors disabled:opacity-50"
+                >
+                  {arenaLoading ? "..." : "Refresh"}
+                </button>
               </div>
-              {myArenaMatches.length > 0 ? (
+              {(() => {
+                const filtered = myArenaMatches.filter((m: any) => {
+                  if (stakeAmount !== "all" && Number(m.stake_amount || 0) !== parseFloat(stakeAmount)) return false;
+                  if (maxTurns !== "all" && (m.max_turns || 30) !== parseInt(maxTurns)) return false;
+                  return true;
+                });
+                return filtered.length > 0 ? (
                 <>
-                  <div className="grid grid-cols-[1fr_80px_70px_70px_60px_100px_70px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <div className="grid grid-cols-[1fr_80px_70px_70px_100px_100px_70px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
                     <span>Match ID</span>
                     <span>Status</span>
                     <span>Stake</span>
                     <span>Turn</span>
-                    <span>Player</span>
+                    <span>Opponent</span>
                     <span>Info</span>
                     <span className="text-right">Watch</span>
                   </div>
-                  {myArenaMatches.map((m: any) => {
+                  {filtered.map((m: any) => {
                     const isMyTurn = m.status === "active" && m.current_player === m.my_player_index;
                     const statusColor = m.status === "active" ? (isMyTurn ? "text-[#FFC700]" : "text-green-400") : m.status === "finished" ? "text-white/40" : "text-blue-400";
                     const canWatch = m.status === "active" || m.status === "finished";
                     const stake = Number(m.stake_amount) || 0;
                     return (
-                      <div key={m.id} className="grid grid-cols-[1fr_80px_70px_70px_60px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                      <div key={m.id} className="grid grid-cols-[1fr_80px_70px_70px_100px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
                         <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
                           {m.id.slice(0, 8)}...
                         </span>
@@ -1167,8 +1204,8 @@ Every request needs headers:
                         <span className="font-mono text-xs text-white/40">
                           {m.status === "active" ? `T${m.turn || 1}/${m.max_turns || 30}` : `${m.max_turns || 30}T`}
                         </span>
-                        <span className="font-mono text-xs text-white/40">
-                          P{(m.my_player_index || 0) + 1}
+                        <span className="font-mono text-xs text-white">
+                          {m.opponent_name ? m.opponent_name : m.status === "waiting" ? <span className="text-white/30">Waiting...</span> : <span className="text-white/30">—</span>}
                         </span>
                         <span className="font-mono text-xs">
                           {m.status === "finished" && m.winner_idx !== null && (
@@ -1179,11 +1216,16 @@ Every request needs headers:
                           {m.status === "waiting" && (
                             <span className="text-white/30">Waiting</span>
                           )}
-                          {m.status === "active" && (
-                            <span className="text-white/30">
-                              {m.profiles?.display_name ? `vs ${m.profiles.display_name}` : "Playing"}
-                            </span>
-                          )}
+                          {m.status === "active" && (() => {
+                            const deadline = m.turn_deadline ? new Date(m.turn_deadline).getTime() : 0;
+                            const remaining = deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0;
+                            return (
+                              <span className={remaining > 0 && remaining <= 15 ? "text-red-400 font-bold" : remaining > 0 ? "text-white/50" : "text-red-400"}>
+                                {remaining > 0 ? `${remaining}s` : "TIMEOUT"}{" "}
+                                <span className="text-white/30">{isMyTurn ? "(you)" : "(opp)"}</span>
+                              </span>
+                            );
+                          })()}
                         </span>
                         <span className="text-right">
                           {canWatch && (
@@ -1204,8 +1246,9 @@ Every request needs headers:
                   })}
                 </>
               ) : (
-                <EmptyState message="No arena matches yet. Click [Find Match] to play." />
-              )}
+                <EmptyState message={stakeAmount === "all" && maxTurns === "all" ? "No arena matches yet. Click [Find Match] to play." : "No matches for this filter."} />
+              );
+              })()}
             </div>
 
             {/* Spectator iframe */}
@@ -1232,10 +1275,23 @@ Every request needs headers:
 
             {/* Open matches */}
             <div className="border border-[#424242] bg-[#0a0a0a]">
-              <div className="px-6 py-4 border-b border-[#424242]">
+              <div className="px-6 py-4 border-b border-[#424242] flex items-center justify-between">
                 <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Open Matches</h3>
+                <button
+                  onClick={loadArenaMatches}
+                  disabled={arenaLoading}
+                  className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 border border-[#424242] text-white/40 hover:text-white/60 hover:border-white/30 transition-colors disabled:opacity-50"
+                >
+                  {arenaLoading ? "..." : "Refresh"}
+                </button>
               </div>
-              {arenaMatches.length > 0 ? (
+              {(() => {
+                const filtered = arenaMatches.filter((m: any) => {
+                  if (stakeAmount !== "all" && Number(m.stake_amount || 0) !== parseFloat(stakeAmount)) return false;
+                  if (maxTurns !== "all" && (m.max_turns || 30) !== parseInt(maxTurns)) return false;
+                  return true;
+                });
+                return filtered.length > 0 ? (
                 <>
                   <div className="grid grid-cols-[1fr_1fr_80px_60px_140px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
                     <span>Match ID</span>
@@ -1244,7 +1300,7 @@ Every request needs headers:
                     <span>Turns</span>
                     <span className="text-right">Action</span>
                   </div>
-                  {arenaMatches.map((m: any) => {
+                  {filtered.map((m: any) => {
                     const stake = Number(m.stake_amount) || 0;
                     return (
                       <div key={m.id} className="grid grid-cols-[1fr_1fr_80px_60px_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
@@ -1274,8 +1330,9 @@ Every request needs headers:
                   })}
                 </>
               ) : (
-                <EmptyState message="No open matches right now. Click [Find Match] to auto-queue." />
-              )}
+                <EmptyState message={stakeAmount === "all" && maxTurns === "all" ? "No open matches right now. Click [Find Match] to auto-queue." : "No open matches for this filter."} />
+              );
+              })()}
             </div>
 
             {/* API info */}
