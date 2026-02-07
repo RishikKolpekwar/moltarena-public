@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { LAMPORTS_PER_SOL, Transaction, SystemProgram, PublicKey } from "@solana/web3.js";
 import { createClient } from "@/lib/supabase";
 import {
   linkWallet,
@@ -100,7 +100,7 @@ const NETWORK_LABEL = process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet";
 // ─── Main component ───
 
 export default function DashboardPage() {
-  const { publicKey, connected, disconnect: walletDisconnect } = useWallet();
+  const { publicKey, connected, disconnect: walletDisconnect, sendTransaction } = useWallet();
   const { setVisible } = useWalletModal();
   const { connection } = useConnection();
 
@@ -126,6 +126,10 @@ export default function DashboardPage() {
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [depositAmount, setDepositAmount] = useState("");
   const [showDeposit, setShowDeposit] = useState(false);
+  const [depositLoading, setDepositLoading] = useState(false);
+  const [depositStep, setDepositStep] = useState("");
+  const [depositError, setDepositError] = useState("");
+  const [depositSuccess, setDepositSuccess] = useState("");
   const [tab, setTab] = useState<"overview" | "matches" | "transactions" | "arena">("overview");
 
   // Arena state
@@ -400,13 +404,87 @@ export default function DashboardPage() {
     }
   }, [profile?.api_token, loadArenaMatches]);
 
-  const handleDeposit = useCallback(() => {
+  const handleDeposit = useCallback(async () => {
     const amount = parseFloat(depositAmount);
     if (isNaN(amount) || amount <= 0) return;
-    alert(`Deposit of ${amount} SOL would be initiated on ${NETWORK_LABEL}. (Demo mode)`);
-    setDepositAmount("");
-    setShowDeposit(false);
-  }, [depositAmount]);
+
+    const treasuryPubkey = process.env.NEXT_PUBLIC_TREASURY_WALLET;
+    if (!treasuryPubkey) {
+      setDepositError("Treasury wallet not configured");
+      return;
+    }
+    if (!publicKey || !sendTransaction) {
+      setDepositError("Wallet not connected");
+      return;
+    }
+
+    setDepositLoading(true);
+    setDepositError("");
+    setDepositSuccess("");
+    setDepositStep("Sending transaction...");
+
+    try {
+      // Build SOL transfer transaction
+      const tx = new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: publicKey,
+          toPubkey: new PublicKey(treasuryPubkey),
+          lamports: Math.round(amount * LAMPORTS_PER_SOL),
+        })
+      );
+
+      // Send via wallet adapter (triggers Phantom popup)
+      const signature = await sendTransaction(tx, connection);
+
+      setDepositStep("Confirming on-chain...");
+
+      // Wait for confirmation
+      await connection.confirmTransaction(signature, "confirmed");
+
+      setDepositStep("Verifying deposit...");
+
+      // Call verify-deposit Edge Function
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error("Not authenticated");
+
+      const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+      const verifyRes = await fetch(`${SUPABASE_URL}/functions/v1/verify-deposit`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          tx_signature: signature,
+          expected_amount_sol: amount,
+        }),
+      });
+      const verifyData = await verifyRes.json();
+
+      if (!verifyRes.ok) {
+        throw new Error(verifyData.error || "Verification failed");
+      }
+
+      setDepositSuccess(`Deposited ${amount} SOL — tx: ${signature.slice(0, 8)}...`);
+      setDepositAmount("");
+
+      // Refresh balance, profile, and transactions
+      const bal = await connection.getBalance(publicKey);
+      setSolBalance(bal / LAMPORTS_PER_SOL);
+      const updatedProfile = await getProfileData();
+      if (updatedProfile) setProfile(updatedProfile);
+      const updatedTxs = await getTransactions();
+      setTransactions(updatedTxs);
+
+    } catch (err: any) {
+      console.error("Deposit error:", err);
+      setDepositError(err.message || "Deposit failed");
+    } finally {
+      setDepositLoading(false);
+      setDepositStep("");
+    }
+  }, [depositAmount, publicKey, sendTransaction, connection]);
 
   const isAuthed = !!user;
 
@@ -604,38 +682,58 @@ export default function DashboardPage() {
 
         {/* Deposit panel */}
         {showDeposit && (
-          <div className="border border-[#FFC700]/30 bg-[#0a0a0a] p-6 mb-8 flex flex-col sm:flex-row items-start sm:items-end gap-4">
-            <div className="flex-1 w-full">
-              <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">
-                Deposit Amount (SOL)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={depositAmount}
-                onChange={(e) => setDepositAmount(e.target.value)}
-                placeholder="0.00"
-                className="w-full bg-black border border-[#424242] text-white font-mono text-lg px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20"
-              />
+          <div className="border border-[#FFC700]/30 bg-[#0a0a0a] p-6 mb-8">
+            {depositSuccess && (
+              <div className="mb-4 p-3 border border-green-500/30 bg-green-500/5 text-green-400 font-mono text-xs">
+                {depositSuccess}
+              </div>
+            )}
+            {depositError && (
+              <div className="mb-4 p-3 border border-red-500/30 bg-red-500/5 text-red-400 font-mono text-xs">
+                {depositError}
+              </div>
+            )}
+            {!publicKey && (
+              <div className="mb-4 p-3 border border-yellow-500/30 bg-yellow-500/5 text-yellow-400 font-mono text-xs">
+                Connect your Phantom wallet first to deposit SOL
+              </div>
+            )}
+            <div className="flex flex-col sm:flex-row items-start sm:items-end gap-4">
+              <div className="flex-1 w-full">
+                <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">
+                  Deposit Amount (SOL)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={depositAmount}
+                  onChange={(e) => setDepositAmount(e.target.value)}
+                  placeholder="0.00"
+                  disabled={depositLoading}
+                  className="w-full bg-black border border-[#424242] text-white font-mono text-lg px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20 disabled:opacity-40"
+                />
+              </div>
+              <div className="flex gap-2">
+                {[0.1, 0.5, 1, 2].map((amt) => (
+                  <button
+                    key={amt}
+                    onClick={() => setDepositAmount(String(amt))}
+                    disabled={depositLoading}
+                    className="font-mono text-xs px-4 py-3 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors disabled:opacity-40"
+                  >
+                    {amt} SOL
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={handleDeposit}
+                disabled={depositLoading || !publicKey}
+                className="font-mono uppercase text-xs tracking-wider px-8 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {depositLoading ? depositStep : "Confirm"}
+              </button>
             </div>
-            <div className="flex gap-2">
-              {[1, 5, 10, 25].map((amt) => (
-                <button
-                  key={amt}
-                  onClick={() => setDepositAmount(String(amt))}
-                  className="font-mono text-xs px-4 py-3 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors"
-                >
-                  {amt} SOL
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={handleDeposit}
-              className="font-mono uppercase text-xs tracking-wider px-8 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all shrink-0"
-            >
-              Confirm
-            </button>
           </div>
         )}
 
