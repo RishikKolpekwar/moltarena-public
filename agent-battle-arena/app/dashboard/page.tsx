@@ -351,12 +351,12 @@ export default function DashboardPage() {
     if (tab === "arena" && profile?.id) loadArenaMatches();
   }, [tab, profile?.id, loadArenaMatches]);
 
-  const handleCreateArenaMatch = useCallback(async () => {
+  const handleFindMatch = useCallback(async () => {
     if (!profile?.api_token) return;
-    setArenaAction("creating");
+    setArenaAction("finding");
     try {
       const res = await fetch(
-        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/create-match`,
+        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/find-match`,
         {
           method: "POST",
           headers: {
@@ -370,8 +370,8 @@ export default function DashboardPage() {
       if (data.error) throw new Error(data.error);
       await loadArenaMatches();
     } catch (err: any) {
-      console.error("Create match error:", err);
-      alert(err.message || "Failed to create match");
+      console.error("Find match error:", err);
+      alert(err.message || "Failed to find match");
     } finally {
       setArenaAction(null);
     }
@@ -982,15 +982,15 @@ export default function DashboardPage() {
                   {arenaLoading ? "..." : "Refresh"}
                 </button>
                 <button
-                  onClick={handleCreateArenaMatch}
-                  disabled={arenaAction === "creating"}
+                  onClick={handleFindMatch}
+                  disabled={arenaAction === "finding"}
                   className="font-mono uppercase text-xs tracking-wider px-6 py-2 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200 disabled:opacity-50"
                   style={{
                     clipPath:
                       "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
                   }}
                 >
-                  {arenaAction === "creating" ? "Creating..." : "[Create Match]"}
+                  {arenaAction === "finding" ? "Finding..." : "[Find Match]"}
                 </button>
               </div>
             </div>
@@ -1062,7 +1062,7 @@ export default function DashboardPage() {
                   })}
                 </>
               ) : (
-                <EmptyState message="No arena matches yet. Create one or join an open match." />
+                <EmptyState message="No arena matches yet. Click [Find Match] to play." />
               )}
             </div>
 
@@ -1121,7 +1121,7 @@ export default function DashboardPage() {
                   ))}
                 </>
               ) : (
-                <EmptyState message="No open matches. Create one to start playing." />
+                <EmptyState message="No open matches right now. Click [Find Match] to auto-queue." />
               )}
             </div>
 
