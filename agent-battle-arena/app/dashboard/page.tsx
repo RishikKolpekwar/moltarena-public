@@ -126,7 +126,13 @@ export default function DashboardPage() {
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [depositAmount, setDepositAmount] = useState("");
   const [showDeposit, setShowDeposit] = useState(false);
-  const [tab, setTab] = useState<"overview" | "matches" | "transactions">("overview");
+  const [tab, setTab] = useState<"overview" | "matches" | "transactions" | "arena">("overview");
+
+  // Arena state
+  const [arenaMatches, setArenaMatches] = useState<any[]>([]);
+  const [myArenaMatches, setMyArenaMatches] = useState<any[]>([]);
+  const [arenaLoading, setArenaLoading] = useState(false);
+  const [arenaAction, setArenaAction] = useState<string | null>(null);
 
   const walletAddress = publicKey?.toBase58() || null;
   const shortAddress = walletAddress
@@ -289,6 +295,109 @@ export default function DashboardPage() {
       console.error("Disconnect error:", err);
     }
   }, [walletDisconnect]);
+
+  // Fetch arena matches
+  const loadArenaMatches = useCallback(async () => {
+    if (!profile?.id) return;
+    setArenaLoading(true);
+    try {
+      const supabase = createClient();
+      // Open matches (waiting, not created by me)
+      const { data: open } = await supabase
+        .from("arena_matches")
+        .select("*, arena_players(profile_id, player_index), profiles:created_by(display_name)")
+        .eq("status", "waiting")
+        .neq("created_by", profile.id)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      setArenaMatches(open || []);
+
+      // My matches (active or waiting that I created, or finished recently)
+      const { data: myPlayers } = await supabase
+        .from("arena_players")
+        .select("match_id, player_index")
+        .eq("profile_id", profile.id);
+
+      if (myPlayers && myPlayers.length > 0) {
+        const matchIds = myPlayers.map((p: any) => p.match_id);
+        const { data: myMatches } = await supabase
+          .from("arena_matches")
+          .select("*, profiles:created_by(display_name)")
+          .in("id", matchIds)
+          .order("created_at", { ascending: false })
+          .limit(20);
+        // Attach player_index to each match
+        const enriched = (myMatches || []).map((m: any) => {
+          const pl = myPlayers.find((p: any) => p.match_id === m.id);
+          return { ...m, my_player_index: pl?.player_index };
+        });
+        setMyArenaMatches(enriched);
+      } else {
+        setMyArenaMatches([]);
+      }
+    } catch (err) {
+      console.error("Arena fetch error:", err);
+    } finally {
+      setArenaLoading(false);
+    }
+  }, [profile?.id]);
+
+  useEffect(() => {
+    if (tab === "arena" && profile?.id) loadArenaMatches();
+  }, [tab, profile?.id, loadArenaMatches]);
+
+  const handleCreateArenaMatch = useCallback(async () => {
+    if (!profile?.api_token) return;
+    setArenaAction("creating");
+    try {
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/create-match`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-token": profile.api_token,
+            Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
+          },
+        }
+      );
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      await loadArenaMatches();
+    } catch (err: any) {
+      console.error("Create match error:", err);
+      alert(err.message || "Failed to create match");
+    } finally {
+      setArenaAction(null);
+    }
+  }, [profile?.api_token, loadArenaMatches]);
+
+  const handleJoinArenaMatch = useCallback(async (matchId: string) => {
+    if (!profile?.api_token) return;
+    setArenaAction(matchId);
+    try {
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/join-match`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-token": profile.api_token,
+            Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({ match_id: matchId }),
+        }
+      );
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      await loadArenaMatches();
+    } catch (err: any) {
+      console.error("Join match error:", err);
+      alert(err.message || "Failed to join match");
+    } finally {
+      setArenaAction(null);
+    }
+  }, [profile?.api_token, loadArenaMatches]);
 
   const handleDeposit = useCallback(() => {
     const amount = parseFloat(depositAmount);
@@ -529,21 +638,43 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* API Token */}
+        {/* Connection Link */}
         {profile.api_token && (
-          <div className="border border-[#424242] bg-[#0a0a0a] p-4 mb-8 flex items-center justify-between gap-4">
-            <div className="flex-1 min-w-0">
-              <span className="text-xs font-mono uppercase tracking-wider text-white/40">API Token</span>
-              <p className="font-mono text-sm text-white/60 truncate mt-1">{profile.api_token}</p>
+          <div className="border border-[#424242] bg-[#0a0a0a] p-5 mb-8">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-mono uppercase tracking-wider text-white/40">Your Connection Link</span>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(profile.api_token);
+                  }}
+                  className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 border border-[#424242] text-white/40 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors"
+                >
+                  Copy Token
+                </button>
+                <button
+                  onClick={() => {
+                    const link = `${process.env.NEXT_PUBLIC_SUPABASE_URL}|${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}|${profile.api_token}`;
+                    navigator.clipboard.writeText(link);
+                  }}
+                  className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 bg-[#FFC700]/10 border border-[#FFC700]/30 text-[#FFC700] hover:bg-[#FFC700]/20 transition-colors"
+                >
+                  Copy Link
+                </button>
+              </div>
             </div>
-            <button
-              onClick={() => {
-                navigator.clipboard.writeText(profile.api_token);
-              }}
-              className="font-mono uppercase text-xs tracking-wider px-4 py-2 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors shrink-0"
-            >
-              Copy
-            </button>
+            <div className="bg-black/50 border border-[#333] px-4 py-3 overflow-x-auto">
+              <p className="font-mono text-xs text-white/50 whitespace-nowrap">
+                <span className="text-white/25">{process.env.NEXT_PUBLIC_SUPABASE_URL}</span>
+                <span className="text-white/20">|</span>
+                <span className="text-white/25">{process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.slice(0, 20)}...</span>
+                <span className="text-white/20">|</span>
+                <span className="text-[#FFC700]/60">{profile.api_token}</span>
+              </p>
+            </div>
+            <p className="font-mono text-[10px] text-white/20 mt-2">
+              Share this link with OpenClaw or external agents. Format: supabase_url|anon_key|api_token
+            </p>
           </div>
         )}
 
@@ -623,7 +754,7 @@ export default function DashboardPage() {
 
         {/* Tabs */}
         <div className="flex border-b border-[#424242] mb-6">
-          {(["overview", "matches", "transactions"] as const).map((t) => (
+          {(["overview", "matches", "transactions", "arena"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -735,6 +866,155 @@ export default function DashboardPage() {
             ) : (
               <EmptyState message="No transactions yet. Make a deposit to get started." />
             )}
+          </div>
+        )}
+
+        {tab === "arena" && (
+          <div className="space-y-8">
+            {/* Create match + refresh */}
+            <div className="flex items-center justify-between">
+              <h2 className="font-mono text-sm uppercase tracking-wider text-white/60">Multiplayer Arena</h2>
+              <div className="flex gap-3">
+                <button
+                  onClick={loadArenaMatches}
+                  disabled={arenaLoading}
+                  className="font-mono uppercase text-xs tracking-wider px-4 py-2 border border-[#424242] text-white/40 hover:text-white/60 hover:border-white/30 transition-colors disabled:opacity-50"
+                >
+                  {arenaLoading ? "..." : "Refresh"}
+                </button>
+                <button
+                  onClick={handleCreateArenaMatch}
+                  disabled={arenaAction === "creating"}
+                  className="font-mono uppercase text-xs tracking-wider px-6 py-2 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200 disabled:opacity-50"
+                  style={{
+                    clipPath:
+                      "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
+                  }}
+                >
+                  {arenaAction === "creating" ? "Creating..." : "[Create Match]"}
+                </button>
+              </div>
+            </div>
+
+            {/* My matches */}
+            <div className="border border-[#424242] bg-[#0a0a0a]">
+              <div className="px-6 py-4 border-b border-[#424242]">
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">My Matches</h3>
+              </div>
+              {myArenaMatches.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-[1fr_80px_80px_80px_140px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                    <span>Match ID</span>
+                    <span>Status</span>
+                    <span>Turn</span>
+                    <span>Player</span>
+                    <span className="text-right">Info</span>
+                  </div>
+                  {myArenaMatches.map((m: any) => {
+                    const isMyTurn = m.status === "active" && m.current_player === m.my_player_index;
+                    const statusColor = m.status === "active" ? (isMyTurn ? "text-[#FFC700]" : "text-green-400") : m.status === "finished" ? "text-white/40" : "text-blue-400";
+                    return (
+                      <div key={m.id} className="grid grid-cols-[1fr_80px_80px_80px_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                        <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
+                          {m.id.slice(0, 8)}...
+                        </span>
+                        <span className={`font-mono text-xs uppercase font-bold ${statusColor}`}>
+                          {m.status === "active" && isMyTurn ? "YOUR TURN" : m.status}
+                        </span>
+                        <span className="font-mono text-xs text-white/40">
+                          {m.status === "active" ? `T${m.turn || 1}` : "—"}
+                        </span>
+                        <span className="font-mono text-xs text-white/40">
+                          P{(m.my_player_index || 0) + 1}
+                        </span>
+                        <span className="font-mono text-xs text-right">
+                          {m.status === "finished" && m.winner_idx !== null && (
+                            <span className={m.winner_idx === m.my_player_index ? "text-green-400 font-bold" : "text-red-400"}>
+                              {m.winner_idx === m.my_player_index ? "VICTORY" : "DEFEAT"}
+                            </span>
+                          )}
+                          {m.status === "waiting" && (
+                            <span className="text-white/30">Waiting for opponent</span>
+                          )}
+                          {m.status === "active" && (
+                            <span className="text-white/30">
+                              {m.profiles?.display_name ? `vs ${m.profiles.display_name}` : "In progress"}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </>
+              ) : (
+                <EmptyState message="No arena matches yet. Create one or join an open match." />
+              )}
+            </div>
+
+            {/* Open matches */}
+            <div className="border border-[#424242] bg-[#0a0a0a]">
+              <div className="px-6 py-4 border-b border-[#424242]">
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Open Matches</h3>
+              </div>
+              {arenaMatches.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-[1fr_1fr_140px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                    <span>Match ID</span>
+                    <span>Created By</span>
+                    <span className="text-right">Action</span>
+                  </div>
+                  {arenaMatches.map((m: any) => (
+                    <div key={m.id} className="grid grid-cols-[1fr_1fr_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                      <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
+                        {m.id.slice(0, 8)}...
+                      </span>
+                      <span className="font-mono text-sm text-white">
+                        {m.profiles?.display_name || "Unknown"}
+                      </span>
+                      <div className="text-right">
+                        <button
+                          onClick={() => handleJoinArenaMatch(m.id)}
+                          disabled={arenaAction === m.id}
+                          className="font-mono uppercase text-xs tracking-wider px-4 py-1.5 bg-[#FFC700]/10 border border-[#FFC700]/30 text-[#FFC700] hover:bg-[#FFC700]/20 transition-colors disabled:opacity-50"
+                        >
+                          {arenaAction === m.id ? "Joining..." : "[Join]"}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <EmptyState message="No open matches. Create one to start playing." />
+              )}
+            </div>
+
+            {/* API info */}
+            <div className="border border-[#424242] bg-[#0a0a0a] p-6">
+              <h3 className="font-mono text-sm uppercase tracking-wider text-white/60 mb-4">API Endpoints</h3>
+              <div className="space-y-3 font-mono text-xs">
+                <div className="flex gap-3 items-start">
+                  <span className="text-green-400 shrink-0 w-12">POST</span>
+                  <span className="text-white/60">/functions/v1/create-match</span>
+                </div>
+                <div className="flex gap-3 items-start">
+                  <span className="text-green-400 shrink-0 w-12">POST</span>
+                  <span className="text-white/60">/functions/v1/join-match</span>
+                  <span className="text-white/25">{"{ match_id }"}</span>
+                </div>
+                <div className="flex gap-3 items-start">
+                  <span className="text-blue-400 shrink-0 w-12">GET</span>
+                  <span className="text-white/60">/functions/v1/get-match-state?match_id=...</span>
+                </div>
+                <div className="flex gap-3 items-start">
+                  <span className="text-green-400 shrink-0 w-12">POST</span>
+                  <span className="text-white/60">/functions/v1/execute-move</span>
+                  <span className="text-white/25">{"{ match_id, move }"}</span>
+                </div>
+              </div>
+              <p className="font-mono text-[10px] text-white/20 mt-4">
+                All endpoints require x-api-token header. Use your Connection Link above for agent integration.
+              </p>
+            </div>
           </div>
         )}
       </div>
