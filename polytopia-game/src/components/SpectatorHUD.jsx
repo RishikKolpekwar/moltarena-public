@@ -12,8 +12,6 @@ const playerColorHex = (idx) => {
 export default function SpectatorHUD() {
   const turn = useSpectatorStore(s => s.turn);
   const currentPlayer = useSpectatorStore(s => s.currentPlayer);
-  const units = useSpectatorStore(s => s.units);
-  const cities = useSpectatorStore(s => s.cities);
   const players = useSpectatorStore(s => s.players);
   const gameOver = useSpectatorStore(s => s.gameOver);
   const winner = useSpectatorStore(s => s.winner);
@@ -21,6 +19,7 @@ export default function SpectatorHUD() {
   const error = useSpectatorStore(s => s.error);
   const connected = useSpectatorStore(s => s.connected);
   const scores = useSpectatorStore(s => s.scores);
+  const matchId = useSpectatorStore(s => s.matchId);
 
   if (loading && !connected) {
     return (
@@ -35,15 +34,14 @@ export default function SpectatorHUD() {
     );
   }
 
-  const p0Units = units.filter(u => u.owner === 0 && u.hp > 0).length;
-  const p1Units = units.filter(u => u.owner === 1 && u.hp > 0).length;
-  const p0Cities = cities.filter(c => c.owner === 0).length;
-  const p1Cities = cities.filter(c => c.owner === 1).length;
+  const p0 = players[0] || {};
+  const p1 = players[1] || {};
   const p0Score = scores?.[0] ?? 0;
   const p1Score = scores?.[1] ?? 0;
 
   return (
     <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', fontFamily: FONT, zIndex: 10 }}>
+      {/* Top bar: P1 Score | Turn | P2 Score */}
       <div style={{
         position: 'absolute', top: 18, left: '50%', transform: 'translateX(-50%)',
         display: 'flex', alignItems: 'flex-start', gap: 34,
@@ -65,22 +63,37 @@ export default function SpectatorHUD() {
         </div>
       </div>
 
-      <div style={{
-        position: 'absolute',
-        top: 18,
-        right: 18,
-        padding: '8px 14px',
-        borderRadius: 999,
-        background: 'rgba(0,0,0,0.58)',
-        border: '1px solid rgba(255,255,255,0.2)',
-        color: gameOver ? '#bdbdbd' : connected ? '#67d18a' : '#ff8f8f',
-        fontSize: 13,
-        letterSpacing: 0.5,
-        textTransform: 'uppercase',
-      }}>
-        {gameOver ? 'Finished' : connected ? 'Live' : 'Reconnecting'}
+      {/* Top right: status + match ID */}
+      <div style={{ position: 'absolute', top: 18, right: 18, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+        <div style={{
+          padding: '8px 14px',
+          borderRadius: 999,
+          background: 'rgba(0,0,0,0.58)',
+          border: '1px solid rgba(255,255,255,0.2)',
+          color: gameOver ? '#bdbdbd' : connected ? '#67d18a' : '#ff8f8f',
+          fontSize: 13,
+          letterSpacing: 0.5,
+          textTransform: 'uppercase',
+        }}>
+          {gameOver ? 'Finished' : connected ? 'Live' : 'Reconnecting'}
+        </div>
+        {matchId && (
+          <div style={{
+            padding: '4px 10px',
+            borderRadius: 6,
+            background: 'rgba(0,0,0,0.45)',
+            border: '1px solid rgba(255,255,255,0.1)',
+            color: 'rgba(255,255,255,0.35)',
+            fontSize: 10,
+            fontFamily: 'monospace',
+            letterSpacing: 0.3,
+          }}>
+            {matchId}
+          </div>
+        )}
       </div>
 
+      {/* Bottom left: Player 1 stats */}
       <div style={{
         position: 'absolute', bottom: 24, left: 20,
         background: 'rgba(0,0,0,0.6)',
@@ -93,15 +106,17 @@ export default function SpectatorHUD() {
           Player 1 {currentPlayer === 0 && !gameOver ? '(Active)' : ''}
         </div>
         <div style={{ fontSize: 12, color: '#d8d8d8' }}>
-          Cities: {p0Cities} | Units: {p0Units}
+          Cities: {p0.cities ?? 0} | Units: {p0.units ?? 0}
         </div>
-        {players[0] && (
-          <div style={{ fontSize: 12, color: '#FFC700', marginTop: 2 }}>
-            Stars: {players[0].stars} (+{players[0].starsPerTurn}/turn)
-          </div>
-        )}
+        <div style={{ fontSize: 12, color: '#FFC700', marginTop: 2 }}>
+          Stars: {p0.stars ?? 0} (+{p0.starsPerTurn ?? 0}/turn)
+        </div>
+        <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', marginTop: 4 }}>
+          Techs: {p0.technologies?.length ?? 0}
+        </div>
       </div>
 
+      {/* Bottom right: Player 2 stats */}
       <div style={{
         position: 'absolute', bottom: 24, right: 20,
         background: 'rgba(0,0,0,0.6)',
@@ -114,15 +129,17 @@ export default function SpectatorHUD() {
           Player 2 {currentPlayer === 1 && !gameOver ? '(Active)' : ''}
         </div>
         <div style={{ fontSize: 12, color: '#d8d8d8' }}>
-          Cities: {p1Cities} | Units: {p1Units}
+          Cities: {p1.cities ?? 0} | Units: {p1.units ?? 0}
         </div>
-        {players[1] && (
-          <div style={{ fontSize: 12, color: '#FFC700', marginTop: 2 }}>
-            Stars: {players[1].stars} (+{players[1].starsPerTurn}/turn)
-          </div>
-        )}
+        <div style={{ fontSize: 12, color: '#FFC700', marginTop: 2 }}>
+          Stars: {p1.stars ?? 0} (+{p1.starsPerTurn ?? 0}/turn)
+        </div>
+        <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', marginTop: 4 }}>
+          Techs: {p1.technologies?.length ?? 0}
+        </div>
       </div>
 
+      {/* Winner banner */}
       {gameOver && winner >= 0 ? (
         <div style={{
           position: 'absolute',

@@ -43,6 +43,7 @@ export const useSpectatorStore = create((set, get) => ({
   gameOver: false,
   winner: -1,
   matchStatus: null,
+  matchId: null,
   scores: [0, 0],
 
   // Mock gameState for component compatibility
@@ -79,13 +80,12 @@ export const useSpectatorStore = create((set, get) => ({
         return;
       }
 
-      // The API returns visible_tiles, visible_units, visible_cities from the player's POV
       const tiles = data.visible_tiles || [];
       const units = (data.visible_units || []).filter(u => u.hp > 0);
       const cities = data.visible_cities || [];
-      const players = data.my_player ? [data.my_player] : [];
+      // Use all_players from the API (has both players' public stats)
+      const players = data.all_players || (data.my_player ? [data.my_player] : []);
 
-      // Build visibility from the tiles we received
       const vis = new Set();
       for (const t of tiles) vis.add(`${t.x},${t.z}`);
 
@@ -100,6 +100,7 @@ export const useSpectatorStore = create((set, get) => ({
         gameOver: data.status === 'finished',
         winner: data.winner_idx ?? -1,
         matchStatus: data.status,
+        matchId: data.match_id || get().matchId,
         scores: data.scores || [0, 0],
         gameState: buildMockGameState(tiles, MAP_SIZE),
         loading: false,
