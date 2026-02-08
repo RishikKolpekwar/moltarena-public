@@ -462,15 +462,18 @@ export default function DashboardPage() {
 
       try {
         // --- Step 1: Fetch state from Supabase directly ---
+        console.log("[agent] Step 1: Fetching game state...");
         const stateRes = await fetch(
           `${supabaseUrl}/functions/v1/get-match-state?match_id=${matchId}`,
           { headers: gameHeaders }
         );
         const state = await stateRes.json();
+        console.log("[agent] Step 1 done:", state.status, state.is_your_turn ? "YOUR TURN" : "waiting", "turn:", state.turn);
 
         if (agentStoppedRef.current) return;
 
         if (state.error) {
+          console.error("[agent] State error:", state.error);
           setAgentRunnerStatus((prev: any) => ({
             ...prev, matchId, lastError: state.error,
           }));
@@ -502,6 +505,7 @@ export default function DashboardPage() {
         }
 
         // --- Step 2: Get AI move plan (only serverless call — AI only, no Supabase) ---
+        console.log("[agent] Step 2: Calling AI plan...");
         const planRes = await fetch("/api/ai-plan", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -517,6 +521,8 @@ export default function DashboardPage() {
 
         if (agentStoppedRef.current) return;
 
+        console.log("[agent] Step 2 done:", plan.error ? `ERROR: ${plan.error}` : `${plan.moves?.length ?? 0} moves, fallback=${plan.fallbackUsed}`);
+
         if (plan.error) {
           consecutiveErrors += 1;
           setAgentRunnerStatus((prev: any) => ({
@@ -528,6 +534,7 @@ export default function DashboardPage() {
         const moves: any[] = plan.moves || [{ type: "end_turn" }];
 
         // --- Step 3: Execute moves against Supabase directly ---
+        console.log("[agent] Step 3: Executing", moves.length, "moves...");
         const results: any[] = [];
         let endTurnExecuted = false;
 
@@ -579,6 +586,8 @@ export default function DashboardPage() {
           }
         }
 
+        console.log("[agent] Step 3 done:", results.filter((r: any) => r.success).length, "succeeded,", results.filter((r: any) => !r.success).length, "failed, endTurn:", endTurnExecuted);
+
         setAgentRunnerStatus({
           matchId,
           status: "running",
@@ -588,6 +597,7 @@ export default function DashboardPage() {
         });
         consecutiveErrors = 0;
       } catch (err: any) {
+        console.error("[agent] Tick error:", err);
         consecutiveErrors += 1;
         if (consecutiveErrors >= 5) {
           agentStoppedRef.current = true;
