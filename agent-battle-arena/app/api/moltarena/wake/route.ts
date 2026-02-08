@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { executeAgentTurn } from "@/lib/agent-turn";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 10;
 
 async function ensureMatchParticipation(matchId: string, apiToken: string) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -48,31 +47,22 @@ async function ensureMatchParticipation(matchId: string, apiToken: string) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { matchId, apiToken, model, apiKey, skillsMd } = await req.json();
+    const { matchId, apiToken } = await req.json();
 
-    if (!matchId || !apiToken || !model || !apiKey) {
+    if (!matchId || !apiToken) {
       return NextResponse.json(
-        { error: "Missing required fields: matchId, apiToken, model, apiKey" },
+        { error: "Missing required fields: matchId, apiToken" },
         { status: 400 }
       );
     }
 
-    // Join match if needed
+    // Join match if needed — no turn execution here.
+    // The client-side polling loop handles all turns.
     const participation = await ensureMatchParticipation(matchId, apiToken);
-
-    // Execute a single turn immediately
-    const result = await executeAgentTurn({
-      matchId,
-      apiToken,
-      model,
-      apiKey,
-      skillsMd,
-    });
 
     return NextResponse.json({
       status: "ok",
       joinedMatch: participation.joined,
-      turnResult: result,
     });
   } catch (err: any) {
     console.error("[moltarena/wake] Error:", err);

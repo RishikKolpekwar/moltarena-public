@@ -412,10 +412,14 @@ export default function DashboardPage() {
     }
   }, [settingsStorageKey, agentApiKey, agentSkillsMd, agentModel]);
 
-  // Client-side agent polling: calls /api/agent-turn every few seconds
-  // This works on Vercel (serverless) unlike the old setInterval approach.
+  // Client-side orchestrated agent loop — 3 fast steps per turn:
+  //   1. Fetch state from Supabase directly (no serverless function)
+  //   2. Call /api/ai-plan to get moves (serverless, AI-only, ~15s max)
+  //   3. Execute moves against Supabase directly (no serverless function)
+  // This avoids the old monolithic serverless function that could timeout.
   const agentPollingRef = React.useRef<NodeJS.Timeout | null>(null);
   const agentStoppedRef = React.useRef(false);
+  const agentHistoryRef = React.useRef<Array<{ role: string; content: string }>>([]);
 
   const stopAgentRunner = useCallback(async (matchId: string) => {
     agentStoppedRef.current = true;
@@ -427,33 +431,27 @@ export default function DashboardPage() {
     setAgentWakeMessage(`Agent stopped for match ${matchId.slice(0, 8)}...`);
   }, []);
 
-  const executeOneAgentTurn = useCallback(async (matchId: string) => {
-    if (!profile?.api_token || !agentApiKey.trim() || !agentModel.trim()) return null;
-    try {
-      const res = await fetch("/api/agent-turn", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          matchId,
-          apiToken: profile.api_token,
-          model: agentModel.trim(),
-          apiKey: agentApiKey.trim(),
-          skillsMd: agentSkillsMd.trim() || undefined,
-        }),
-      });
-      const data = await res.json();
-      return data;
-    } catch (err: any) {
-      return { status: "error", error: err.message };
-    }
-  }, [profile?.api_token, agentModel, agentApiKey, agentSkillsMd]);
-
   const startAgentPolling = useCallback((matchId: string) => {
-    // Clear any existing polling
     if (agentPollingRef.current) {
       clearInterval(agentPollingRef.current);
     }
     agentStoppedRef.current = false;
+    agentHistoryRef.current = [];
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const apiToken = profile?.api_token;
+    const model = agentModel.trim();
+    const apiKey = agentApiKey.trim();
+    const skillsMd = agentSkillsMd.trim() || undefined;
+
+    if (!supabaseUrl || !anonKey || !apiToken || !model || !apiKey) return;
+
+    const gameHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+      "x-api-token": apiToken,
+      Authorization: `Bearer ${anonKey}`,
+    };
 
     let consecutiveErrors = 0;
     let inFlight = false;
@@ -463,51 +461,147 @@ export default function DashboardPage() {
       inFlight = true;
 
       try {
-        const result = await executeOneAgentTurn(matchId);
+        // --- Step 1: Fetch state from Supabase directly ---
+        const stateRes = await fetch(
+          `${supabaseUrl}/functions/v1/get-match-state?match_id=${matchId}`,
+          { headers: gameHeaders }
+        );
+        const state = await stateRes.json();
+
         if (agentStoppedRef.current) return;
 
-        setAgentRunnerStatus({
-          matchId,
-          status: result?.status === "game_over" ? "finished" : "running",
-          running: result?.status !== "game_over",
-          lastResult: result,
-          lastError: result?.status === "error" ? result.error : null,
-        });
-
-        if (result?.status === "game_over") {
-          agentStoppedRef.current = true;
-          if (agentPollingRef.current) {
-            clearInterval(agentPollingRef.current);
-            agentPollingRef.current = null;
+        if (state.error) {
+          setAgentRunnerStatus((prev: any) => ({
+            ...prev, matchId, lastError: state.error,
+          }));
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 5) {
+            agentStoppedRef.current = true;
+            if (agentPollingRef.current) { clearInterval(agentPollingRef.current); agentPollingRef.current = null; }
+            setAgentRunnerStatus((prev: any) => prev ? { ...prev, status: "error", running: false } : null);
           }
+          return;
+        }
+
+        if (state.status === "finished") {
+          agentStoppedRef.current = true;
+          if (agentPollingRef.current) { clearInterval(agentPollingRef.current); agentPollingRef.current = null; }
+          setAgentRunnerStatus({ matchId, status: "finished", running: false, lastResult: state, lastError: null });
           setAgentWakeMessage(`Game over for match ${matchId.slice(0, 8)}...`);
           return;
         }
 
-        if (result?.status === "error") {
-          consecutiveErrors += 1;
-          if (consecutiveErrors >= 5) {
-            agentStoppedRef.current = true;
-            if (agentPollingRef.current) {
-              clearInterval(agentPollingRef.current);
-              agentPollingRef.current = null;
-            }
-            setAgentRunnerStatus((prev: any) => prev ? { ...prev, status: "error", running: false } : null);
-          }
-        } else {
+        if (state.status === "waiting" || !state.is_your_turn) {
+          setAgentRunnerStatus((prev: any) => ({
+            ...prev, matchId, status: "running", running: true,
+            lastResult: { status: state.status === "waiting" ? "waiting" : "not_your_turn" },
+            lastError: null,
+          }));
           consecutiveErrors = 0;
+          return;
         }
-      } catch {
+
+        // --- Step 2: Get AI move plan (only serverless call — AI only, no Supabase) ---
+        const planRes = await fetch("/api/ai-plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            state,
+            model,
+            apiKey,
+            skillsMd,
+            conversationHistory: agentHistoryRef.current,
+          }),
+        });
+        const plan = await planRes.json();
+
+        if (agentStoppedRef.current) return;
+
+        if (plan.error) {
+          consecutiveErrors += 1;
+          setAgentRunnerStatus((prev: any) => ({
+            ...prev, matchId, lastError: plan.error,
+          }));
+          return;
+        }
+
+        const moves: any[] = plan.moves || [{ type: "end_turn" }];
+
+        // --- Step 3: Execute moves against Supabase directly ---
+        const results: any[] = [];
+        let endTurnExecuted = false;
+
+        for (const move of moves) {
+          if (agentStoppedRef.current) break;
+          try {
+            const moveRes = await fetch(
+              `${supabaseUrl}/functions/v1/execute-move`,
+              {
+                method: "POST",
+                headers: gameHeaders,
+                body: JSON.stringify({ match_id: matchId, move }),
+              }
+            );
+            const moveResult = await moveRes.json();
+            results.push({ move: move.type, success: !moveResult.error, detail: moveResult });
+            if (move.type === "end_turn" && !moveResult.error) endTurnExecuted = true;
+          } catch (err: any) {
+            results.push({ move: move.type, success: false, error: err.message });
+          }
+        }
+
+        // Safety: always end turn
+        if (!endTurnExecuted) {
+          try {
+            const etRes = await fetch(
+              `${supabaseUrl}/functions/v1/execute-move`,
+              {
+                method: "POST",
+                headers: gameHeaders,
+                body: JSON.stringify({ match_id: matchId, move: { type: "end_turn" } }),
+              }
+            );
+            const etData = await etRes.json();
+            results.push({ move: "end_turn", success: !etData.error, forced: true });
+          } catch {}
+        }
+
+        // --- Update client-side turn memory ---
+        const turnSummary = `Turn ${state.turn ?? "?"}: ${results.filter((r: any) => r.success).length} succeeded, ${results.filter((r: any) => !r.success).length} failed`;
+        if (plan.aiResponse) {
+          agentHistoryRef.current.push(
+            { role: "user", content: `Turn ${state.turn} state summary: ${turnSummary}` },
+            { role: "assistant", content: plan.aiResponse }
+          );
+          // Keep last 8 turns (16 messages)
+          while (agentHistoryRef.current.length > 16) {
+            agentHistoryRef.current.shift();
+          }
+        }
+
+        setAgentRunnerStatus({
+          matchId,
+          status: "running",
+          running: true,
+          lastResult: { status: "ok", movesExecuted: results.length, fallbackUsed: plan.fallbackUsed, endTurnExecuted, results },
+          lastError: null,
+        });
+        consecutiveErrors = 0;
+      } catch (err: any) {
         consecutiveErrors += 1;
+        if (consecutiveErrors >= 5) {
+          agentStoppedRef.current = true;
+          if (agentPollingRef.current) { clearInterval(agentPollingRef.current); agentPollingRef.current = null; }
+          setAgentRunnerStatus((prev: any) => prev ? { ...prev, status: "error", running: false } : null);
+        }
       } finally {
         inFlight = false;
       }
     };
 
-    agentPollingRef.current = setInterval(tick, 5000);
-    // Run first tick immediately
+    agentPollingRef.current = setInterval(tick, 4000);
     tick();
-  }, [executeOneAgentTurn]);
+  }, [profile?.api_token, agentModel, agentApiKey, agentSkillsMd]);
 
   const wakeAgentForMatch = useCallback(async (matchId: string) => {
     if (!profile?.api_token) throw new Error("Missing API token");
@@ -518,16 +612,13 @@ export default function DashboardPage() {
     setAgentWakeMessage(null);
 
     try {
-      // Wake endpoint joins the match + executes first turn
+      // Wake endpoint just joins the match (no turn execution)
       const wakeRes = await fetch("/api/moltarena/wake", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           matchId,
           apiToken: profile.api_token,
-          model: agentModel.trim(),
-          apiKey: agentApiKey.trim(),
-          skillsMd: agentSkillsMd.trim() || undefined,
         }),
       });
       const wakeData = await wakeRes.json();
@@ -541,11 +632,11 @@ export default function DashboardPage() {
         matchId,
         status: "running",
         running: true,
-        lastResult: wakeData.turnResult,
+        lastResult: null,
         lastError: null,
       });
 
-      // Start client-side polling for subsequent turns
+      // Client-side polling handles ALL turns (including first)
       startAgentPolling(matchId);
 
       return wakeData;

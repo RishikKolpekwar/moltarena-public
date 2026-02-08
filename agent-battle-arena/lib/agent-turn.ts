@@ -153,7 +153,7 @@ function getConversationHistory(matchId: string): ChatMessage[] {
 // System prompt
 // ---------------------------------------------------------------------------
 
-function buildSystemPrompt(skillsMd?: string) {
+export function buildSystemPrompt(skillsMd?: string) {
   return `${skillsMd || DEFAULT_SKILLS_MD}
 
 CRITICAL INSTRUCTIONS FOR YOUR RESPONSE:
@@ -251,7 +251,7 @@ function extractTopLevelJsonArrays(text: string, maxCandidates = 24) {
   return candidates;
 }
 
-function parseMovesFromAIResponse(aiResponse: string): any[] | null {
+export function parseMovesFromAIResponse(aiResponse: string): any[] | null {
   const trimmed = aiResponse.trim();
   if (!trimmed) return null;
 
@@ -330,11 +330,11 @@ function extractMoveCoords(canMove: any): Array<{ x: number; z: number }> {
   return coords;
 }
 
-function hasNonEndTurnMove(moves: any[]) {
+export function hasNonEndTurnMove(moves: any[]) {
   return moves.some((m: any) => m?.type && m.type !== "end_turn");
 }
 
-function sanitizeMoves(moves: any[]): any[] {
+export function sanitizeMoves(moves: any[]): any[] {
   return moves.filter(
     (move: any) =>
       move &&
@@ -392,7 +392,7 @@ function getUnitPosition(state: any, unitId: string): { x: number; z: number } |
   return null;
 }
 
-function buildHeuristicFallbackMoves(state: any, maxMoves = 10): any[] {
+export function buildHeuristicFallbackMoves(state: any, maxMoves = 10): any[] {
   const actions = state?.available_actions;
   if (!actions || typeof actions !== "object") return [];
 
@@ -542,10 +542,11 @@ function buildHeuristicFallbackMoves(state: any, maxMoves = 10): any[] {
 // Network & execution
 // ---------------------------------------------------------------------------
 
-const TURN_DEADLINE_MS = 55_000;
-const STATE_FETCH_TIMEOUT_MS = 6_000;
-const MOVE_FETCH_TIMEOUT_MS = 4_000;
-const DEADLINE_BUFFER_MS = 1_500;
+const TURN_DEADLINE_MS = 35_000;       // 35s total – leaves 25s headroom before Vercel's 60s limit
+const STATE_FETCH_TIMEOUT_MS = 5_000;  // 5s to fetch game state
+const MOVE_FETCH_TIMEOUT_MS = 3_000;   // 3s per move execution
+const AI_CALL_TIMEOUT_MS = 15_000;     // 15s max for AI – fall back to heuristic if slower
+const DEADLINE_BUFFER_MS = 2_000;
 
 async function fetchJsonWithTimeout(
   url: string,
@@ -621,8 +622,19 @@ export async function executeAgentTurn(input: AgentTurnInput) {
   const usedCustomSkills = typeof skillsMd === "string" && skillsMd.trim().length > 0;
   const systemPrompt = buildSystemPrompt(skillsMd);
 
+  // Trim state to reduce token count – keep only what the AI needs to decide moves
+  const trimmedState: any = {
+    turn: state.turn,
+    max_turns: state.max_turns,
+    your_player_index: state.your_player_index,
+    my_player: state.my_player,
+    visible_cities: state.visible_cities,
+    visible_units: state.visible_units,
+    available_actions: state.available_actions,
+  };
+
   const turnContext = buildTurnContext(matchId);
-  const userMessage = `${turnContext ? turnContext + "\n\n" : ""}Current game state:\n${JSON.stringify(state)}\n\nAnalyze the state carefully. Think about your strategy, then respond with ONLY a JSON array of moves to execute this turn.`;
+  const userMessage = `${turnContext ? turnContext + "\n\n" : ""}Current game state:\n${JSON.stringify(trimmedState)}\n\nRespond with ONLY a JSON array of moves. Use ALL available actions. Always end with {"type":"end_turn"}.`;
 
   const conversationHistory = getConversationHistory(matchId);
   const heuristicFallbackMoves = buildHeuristicFallbackMoves(state);
@@ -633,10 +645,10 @@ export async function executeAgentTurn(input: AgentTurnInput) {
   let aiResponse = "";
 
   try {
-    const remaining = Math.max(8_000, deadlineMs - Date.now() - 10_000);
+    const remaining = Math.min(AI_CALL_TIMEOUT_MS, Math.max(6_000, deadlineMs - Date.now() - 12_000));
     aiResponse = await callAI(model, apiKey, systemPrompt, userMessage, {
       timeoutMs: remaining,
-      maxOutputTokens: 4096,
+      maxOutputTokens: 2048,
       messages: conversationHistory,
     });
     const parsedMoves = parseMovesFromAIResponse(aiResponse);
