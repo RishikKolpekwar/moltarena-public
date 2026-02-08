@@ -20,7 +20,8 @@
       "Bash(curl -s -X POST https://tsbsvpknreehtuwmcyqs.supabase.co/functions/v1/withdraw -H \"Content-Type: application/json\" -H \"Authorization: Bearer fake_token\" -d '{\"\"amount\"\": 0.01}')",
       "Bash(pnpm install:*)",
       "Bash(pnpm list:*)",
-      "Bash(pnpm add:*)"
+      "Bash(pnpm add:*)",
+      "Bash(pnpm run build:*)"
     ]
   }
 }
