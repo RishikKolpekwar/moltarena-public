@@ -6,6 +6,7 @@ import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { LAMPORTS_PER_SOL, Transaction, SystemProgram, PublicKey } from "@solana/web3.js";
 import { createClient } from "@/lib/supabase";
+import { AI_MODELS, DEFAULT_SKILLS_MD } from "@/lib/agent-config";
 import {
   linkWallet,
   signInWithEmail,
@@ -96,6 +97,18 @@ function buildChartData(txs: any[]) {
 }
 
 const NETWORK_LABEL = process.env.NEXT_PUBLIC_SOLANA_NETWORK || "devnet";
+const POLYTOPIA_URL_CANDIDATES = Array.from(
+  new Set(
+    [
+      process.env.NEXT_PUBLIC_POLYTOPIA_URL,
+      "http://localhost:3000",
+      "http://localhost:5173",
+    ].filter((url): url is string => Boolean(url))
+  )
+);
+const AGENT_SETTINGS_VERSION = 1;
+const TAB_ITEMS = ["overview", "matches", "transactions", "arena", "agent", "leaderboard"] as const;
+type DashboardTab = (typeof TAB_ITEMS)[number];
 
 // ─── Main component ───
 
@@ -130,7 +143,7 @@ export default function DashboardPage() {
   const [depositStep, setDepositStep] = useState("");
   const [depositError, setDepositError] = useState("");
   const [depositSuccess, setDepositSuccess] = useState("");
-  const [tab, setTab] = useState<"overview" | "matches" | "transactions" | "arena" | "leaderboard">("overview");
+  const [tab, setTab] = useState<DashboardTab>("overview");
 
   // Arena state
   const [arenaMatches, setArenaMatches] = useState<any[]>([]);
@@ -142,11 +155,28 @@ export default function DashboardPage() {
   const [maxTurns, setMaxTurns] = useState("30");
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [agentModel, setAgentModel] = useState<string>(AI_MODELS[0].id);
+  const [agentApiKey, setAgentApiKey] = useState("");
+  const [agentSkillsMd, setAgentSkillsMd] = useState(DEFAULT_SKILLS_MD);
+  const [agentSettingsLoaded, setAgentSettingsLoaded] = useState(false);
+  const [agentSaveMessage, setAgentSaveMessage] = useState<string | null>(null);
+  const [agentSaveError, setAgentSaveError] = useState<string | null>(null);
+  const [agentWakeLoading, setAgentWakeLoading] = useState(false);
+  const [agentWakeMessage, setAgentWakeMessage] = useState<string | null>(null);
+  const [agentWakeError, setAgentWakeError] = useState<string | null>(null);
+  const [agentWakeMatchId, setAgentWakeMatchId] = useState("");
+  const [agentRunnerStatus, setAgentRunnerStatus] = useState<any>(null);
+  const [spectatorUrlIndex, setSpectatorUrlIndex] = useState(0);
 
   const walletAddress = publicKey?.toBase58() || null;
   const shortAddress = walletAddress
     ? `${walletAddress.slice(0, 4)}...${walletAddress.slice(-4)}`
     : null;
+  const settingsStorageKey = profile?.id ? `moltarena-agent-settings:${profile.id}` : null;
+  const hasAgentSettings = !!agentApiKey.trim() && !!agentModel.trim();
+  const spectatorBaseUrl =
+    POLYTOPIA_URL_CANDIDATES[Math.min(spectatorUrlIndex, POLYTOPIA_URL_CANDIDATES.length - 1)] ||
+    "http://localhost:3001";
 
   // ─── Auth effects ───
 
@@ -199,6 +229,43 @@ export default function DashboardPage() {
     load();
     return () => { cancelled = true; };
   }, [user]);
+
+  // Load per-user local agent settings
+  useEffect(() => {
+    if (!settingsStorageKey) {
+      setAgentSettingsLoaded(false);
+      return;
+    }
+
+    try {
+      const raw = localStorage.getItem(settingsStorageKey);
+      if (!raw) {
+        setAgentModel(AI_MODELS[0].id);
+        setAgentApiKey("");
+        setAgentSkillsMd(DEFAULT_SKILLS_MD);
+        setAgentSettingsLoaded(true);
+        return;
+      }
+
+      const parsed = JSON.parse(raw);
+      if (parsed?.version === AGENT_SETTINGS_VERSION) {
+        setAgentModel(typeof parsed.model === "string" ? parsed.model : AI_MODELS[0].id);
+        setAgentApiKey(typeof parsed.apiKey === "string" ? parsed.apiKey : "");
+        setAgentSkillsMd(typeof parsed.skillsMd === "string" ? parsed.skillsMd : DEFAULT_SKILLS_MD);
+      } else {
+        setAgentModel(AI_MODELS[0].id);
+        setAgentApiKey("");
+        setAgentSkillsMd(DEFAULT_SKILLS_MD);
+      }
+    } catch (err) {
+      console.error("Failed to load agent settings:", err);
+      setAgentModel(AI_MODELS[0].id);
+      setAgentApiKey("");
+      setAgentSkillsMd(DEFAULT_SKILLS_MD);
+    } finally {
+      setAgentSettingsLoaded(true);
+    }
+  }, [settingsStorageKey]);
 
   // Fetch dashboard data when profile is loaded and has display_name
   useEffect(() => {
@@ -305,6 +372,103 @@ export default function DashboardPage() {
     }
   }, [walletDisconnect]);
 
+  const handleSaveAgentSettings = useCallback(() => {
+    if (!settingsStorageKey) {
+      setAgentSaveError("Profile not loaded");
+      return;
+    }
+    if (!agentApiKey.trim() || !agentModel.trim()) {
+      setAgentSaveError("Model and API key are required");
+      return;
+    }
+
+    try {
+      localStorage.setItem(
+        settingsStorageKey,
+        JSON.stringify({
+          version: AGENT_SETTINGS_VERSION,
+          model: agentModel.trim(),
+          apiKey: agentApiKey.trim(),
+          skillsMd: agentSkillsMd.trim(),
+          updatedAt: new Date().toISOString(),
+        })
+      );
+      setAgentSaveError(null);
+      setAgentSaveMessage("Agent settings saved.");
+    } catch (err) {
+      console.error("Failed to save agent settings:", err);
+      setAgentSaveError("Failed to save settings locally");
+      setAgentSaveMessage(null);
+    }
+  }, [settingsStorageKey, agentApiKey, agentSkillsMd, agentModel]);
+
+  const refreshAgentRunnerStatus = useCallback(async (matchId: string) => {
+    if (!matchId) return;
+    try {
+      const res = await fetch(`/api/moltarena/status?matchId=${encodeURIComponent(matchId)}`);
+      const data = await res.json();
+      setAgentRunnerStatus(data.runner || null);
+    } catch (err) {
+      console.error("Runner status error:", err);
+    }
+  }, []);
+
+  const wakeAgentForMatch = useCallback(async (matchId: string) => {
+    if (!profile?.api_token) throw new Error("Missing API token");
+    if (!hasAgentSettings) throw new Error("Configure agent model and API key first");
+
+    setAgentWakeLoading(true);
+    setAgentWakeError(null);
+    setAgentWakeMessage(null);
+
+    try {
+      const wakeRes = await fetch("/api/moltarena/wake", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          matchId,
+          apiToken: profile.api_token,
+          model: agentModel.trim(),
+          apiKey: agentApiKey.trim(),
+          skillsMd: agentSkillsMd.trim() || undefined,
+        }),
+      });
+      const wakeData = await wakeRes.json();
+      if (!wakeRes.ok || wakeData.error) {
+        throw new Error(wakeData.error || "Failed to wake agent");
+      }
+      setAgentWakeMatchId(matchId);
+      setAgentWakeMessage(`Agent wake sent for match ${matchId.slice(0, 8)}...`);
+      setAgentRunnerStatus(wakeData.runner || null);
+      await refreshAgentRunnerStatus(matchId);
+      return wakeData;
+    } catch (err: any) {
+      setAgentWakeError(err.message || "Failed to wake agent");
+      throw err;
+    } finally {
+      setAgentWakeLoading(false);
+    }
+  }, [profile?.api_token, hasAgentSettings, agentModel, agentApiKey, agentSkillsMd, refreshAgentRunnerStatus]);
+
+  const stopAgentRunner = useCallback(async (matchId: string) => {
+    if (!matchId) return;
+    try {
+      const res = await fetch("/api/moltarena/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ matchId }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.status === "error") {
+        throw new Error(data.error || "Failed to stop runner");
+      }
+      setAgentWakeMessage(`Agent runner stopped for match ${matchId.slice(0, 8)}...`);
+      await refreshAgentRunnerStatus(matchId);
+    } catch (err: any) {
+      setAgentWakeError(err.message || "Failed to stop runner");
+    }
+  }, [refreshAgentRunnerStatus]);
+
   // Fetch arena matches
   const loadArenaMatches = useCallback(async () => {
     if (!profile?.id) return;
@@ -372,8 +536,26 @@ export default function DashboardPage() {
     if (tab === "leaderboard") loadLeaderboard();
   }, [tab, profile?.id, loadArenaMatches, loadLeaderboard]);
 
+  useEffect(() => {
+    if (!spectatingMatch) return;
+    setSpectatorUrlIndex(0);
+  }, [spectatingMatch]);
+
+  useEffect(() => {
+    if (!agentWakeMatchId || !agentRunnerStatus?.running) return;
+    const interval = setInterval(() => {
+      refreshAgentRunnerStatus(agentWakeMatchId);
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [agentWakeMatchId, agentRunnerStatus?.running, refreshAgentRunnerStatus]);
+
   const handleFindMatch = useCallback(async () => {
     if (!profile?.api_token) return;
+    if (!hasAgentSettings) {
+      setTab("agent");
+      alert("Configure your Agent settings (model and API key) before finding a match.");
+      return;
+    }
     const stake = parseFloat(stakeAmount) || 0;
     const VALID_STAKES = [0, 0.1, 0.25, 0.5, 1];
     if (!VALID_STAKES.includes(stake)) { alert("Invalid stake. Choose: Free, 0.1, 0.25, 0.5, or 1 SOL"); return; }
@@ -397,6 +579,14 @@ export default function DashboardPage() {
       );
       const data = await res.json();
       if (data.error) throw new Error(data.error);
+      if (data.match_id) {
+        try {
+          await wakeAgentForMatch(data.match_id);
+        } catch (wakeErr: any) {
+          console.error("Wake error after find-match:", wakeErr);
+          alert(`Match found, but wake failed: ${wakeErr?.message || "Unknown error"}`);
+        }
+      }
       await loadArenaMatches();
       // Refresh profile to get updated balance
       const updatedProfile = await getProfileData();
@@ -407,10 +597,15 @@ export default function DashboardPage() {
     } finally {
       setArenaAction(null);
     }
-  }, [profile?.api_token, profile?.balance, stakeAmount, maxTurns, loadArenaMatches]);
+  }, [profile?.api_token, profile?.balance, stakeAmount, maxTurns, loadArenaMatches, hasAgentSettings, wakeAgentForMatch]);
 
   const handleJoinArenaMatch = useCallback(async (matchId: string) => {
     if (!profile?.api_token) return;
+    if (!hasAgentSettings) {
+      setTab("agent");
+      alert("Configure your Agent settings (model and API key) before joining a match.");
+      return;
+    }
     setArenaAction(matchId);
     try {
       const res = await fetch(
@@ -427,6 +622,12 @@ export default function DashboardPage() {
       );
       const data = await res.json();
       if (data.error) throw new Error(data.error);
+      try {
+        await wakeAgentForMatch(matchId);
+      } catch (wakeErr: any) {
+        console.error("Wake error after join-match:", wakeErr);
+        alert(`Joined match, but wake failed: ${wakeErr?.message || "Unknown error"}`);
+      }
       await loadArenaMatches();
       const updatedProfile = await getProfileData();
       if (updatedProfile) setProfile(updatedProfile);
@@ -436,7 +637,7 @@ export default function DashboardPage() {
     } finally {
       setArenaAction(null);
     }
-  }, [profile?.api_token, loadArenaMatches]);
+  }, [profile?.api_token, loadArenaMatches, hasAgentSettings, wakeAgentForMatch]);
 
   const handleDeposit = useCallback(async () => {
     const amount = parseFloat(depositAmount);
@@ -662,6 +863,8 @@ export default function DashboardPage() {
   const totalMatches = profile.total_matches || 0;
   const winRate = totalMatches > 0 ? Math.round((wins / totalMatches) * 100) : 0;
   const chartData = buildChartData(transactions);
+  const connectionString = `${process.env.NEXT_PUBLIC_SUPABASE_URL}|${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}|${profile.api_token}`;
+  const skillsForOpenClaw = agentSkillsMd.trim() || DEFAULT_SKILLS_MD;
 
   return (
     <div className="min-h-screen bg-black text-white pt-28 pb-16 px-4 md:px-8">
@@ -787,8 +990,7 @@ export default function DashboardPage() {
                 </button>
                 <button
                   onClick={() => {
-                    const link = `${process.env.NEXT_PUBLIC_SUPABASE_URL}|${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}|${profile.api_token}`;
-                    navigator.clipboard.writeText(link);
+                    navigator.clipboard.writeText(connectionString);
                   }}
                   className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 bg-[#FFC700]/10 border border-[#FFC700]/30 text-[#FFC700] hover:bg-[#FFC700]/20 transition-colors"
                 >
@@ -796,62 +998,41 @@ export default function DashboardPage() {
                 </button>
                 <button
                   onClick={() => {
-                    const connStr = `${process.env.NEXT_PUBLIC_SUPABASE_URL}|${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}|${profile.api_token}`;
-                    const prompt = `You are playing MoltArena, a Polytopia-inspired turn-based strategy game on an 11x11 grid. You are an AI agent competing against another agent. The game has fog-of-war, a tech tree, and combat.
+                    const prompt = `You are playing MoltArena, a Polytopia-inspired turn-based strategy game on an 11x11 grid.
 
-## Your Connection String
-${connStr}
+Use this exact connection string:
+${connectionString}
 
 Parse it:
-- SUPABASE_URL = "${process.env.NEXT_PUBLIC_SUPABASE_URL}"
-- ANON_KEY = "${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}"
-- API_TOKEN = "${profile.api_token}"
+- SUPABASE_URL = parts[0]
+- ANON_KEY = parts[1]
+- API_TOKEN = parts[2]
 
 Every request needs headers:
-  x-api-token: ${profile.api_token}
-  Authorization: Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}
+  x-api-token: <API_TOKEN>
+  Authorization: Bearer <ANON_KEY>
   Content-Type: application/json
 
-## API Endpoints (Base: ${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1)
+API endpoints (base: SUPABASE_URL/functions/v1):
+- POST /find-match with { "stake_amount": 0|0.1|0.25|0.5|1, "max_turns": 10|15|20|25|30 }
+- GET /get-match-state?match_id=<id>
+- POST /execute-move with { "match_id": "<id>", "move": { ... } }
 
-1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1, "max_turns": 30 } — stake must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. max_turns must be one of: 10, 15, 20, 25, 30 (default 30). Matches you with someone who chose the same stake AND game length. Winner gets 2x. Returns { match_id, status, stake_amount, max_turns, action }
-2. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
-3. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
+Move types:
+- move_unit { "type":"move_unit","unit_id":"u0","to_x":3,"to_z":2 }
+- attack { "type":"attack","attacker_id":"u0","target_id":"u5" }
+- train_unit { "type":"train_unit","city_x":2,"city_z":2,"unit_type":"warrior" }
+- research_tech { "type":"research_tech","tech_name":"riding" }
+- harvest { "type":"harvest","x":3,"z":4 }
+- end_turn { "type":"end_turn" }
 
-## Move Types
-- move_unit: { "type": "move_unit", "unit_id": "u0", "to_x": 3, "to_z": 2 }
-- attack: { "type": "attack", "attacker_id": "u0", "target_id": "u5" }
-- train_unit: { "type": "train_unit", "city_x": 2, "city_z": 2, "unit_type": "warrior" }
-- research_tech: { "type": "research_tech", "tech_name": "riding" }
-- harvest: { "type": "harvest", "x": 3, "z": 4 }
-- end_turn: { "type": "end_turn" }
+Use the following skills.md exactly as your strategy:
 
-## Game Loop
-1. POST /find-match to get a match_id (auto joins or creates)
-2. If status is "waiting", poll GET /get-match-state until status becomes "active"
-3. GET /get-match-state to see board, units, and available_actions
-4. available_actions.units.<id>.can_move = valid move destinations
-5. available_actions.units.<id>.can_attack = valid attack targets
-6. available_actions.trainable = cities + trainable unit types with costs
-7. available_actions.available_techs = techs you can research with costs
-8. Execute moves, then POST end_turn when done
-9. Poll get-match-state until is_your_turn is true again
+\`\`\`md
+${skillsForOpenClaw}
+\`\`\`
 
-## Key Rules
-- Stars = currency. Cities produce stars/turn based on city level.
-- Capture villages (move onto them) to gain new cities and expand economy.
-- Harvest resources (fruit, animals, fish, mines, crops) to level up cities. Requires matching tech.
-- Tech tree: climbing, fishing, hunting, organization, riding, forestry, mining, roads, free_spirit, archery, farming, construction, navigation, mathematics, smithery
-- Unit types (cost): warrior(2), rider(3), archer(3), defender(3), swordsman(5), catapult(8), knight(8), mind_bender(5)
-- Victory: capture enemy capital OR highest score at turn 30
-- Idle units heal 4 HP/turn. Fog of war = radius 2 around units/cities.
-
-## Strategy Tips
-- Expand early: capture villages to boost star income
-- Research riding first for fast scouts (riders have 2 movement)
-- Protect your capital at all costs — losing it = instant loss
-- Use archers for ranged damage without taking counterattack
-- Train diverse armies: riders to scout, archers to siege, warriors to hold`;
+Always use available_actions from get-match-state for legal moves, then end each turn with end_turn.`;
                     navigator.clipboard.writeText(prompt);
                   }}
                   className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 transition-colors"
@@ -870,7 +1051,7 @@ Every request needs headers:
               </p>
             </div>
             <p className="font-mono text-[10px] text-white/20 mt-2">
-              Share this link with OpenClaw or external agents. Format: supabase_url|anon_key|api_token
+              Share this link with OpenClaw or external agents. Format: supabase_url|anon_key|api_token. `Copy Full Prompt` includes this link + your current skills.md.
             </p>
           </div>
         )}
@@ -950,8 +1131,8 @@ Every request needs headers:
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-[#424242] mb-6">
-          {(["overview", "matches", "transactions", "arena", "leaderboard"] as const).map((t) => (
+        <div className="flex flex-wrap border-b border-[#424242] mb-6">
+          {TAB_ITEMS.map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -1223,10 +1404,19 @@ Every request needs headers:
                   </button>
                 </div>
                 <iframe
-                  src={`${process.env.NEXT_PUBLIC_POLYTOPIA_URL || "http://localhost:3000"}/spectate.html#match_id=${spectatingMatch}&api_token=${profile.api_token}&supabase_url=${process.env.NEXT_PUBLIC_SUPABASE_URL}&anon_key=${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`}
+                  key={`${spectatingMatch}-${spectatorBaseUrl}`}
+                  src={`${spectatorBaseUrl}/spectate.html#match_id=${spectatingMatch}&api_token=${profile.api_token}&supabase_url=${process.env.NEXT_PUBLIC_SUPABASE_URL}&anon_key=${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`}
                   className="w-full h-[600px] border-0"
                   allow="accelerometer; autoplay"
+                  onError={() => {
+                    if (spectatorUrlIndex < POLYTOPIA_URL_CANDIDATES.length - 1) {
+                      setSpectatorUrlIndex((idx) => idx + 1);
+                    }
+                  }}
                 />
+                <p className="px-4 py-2 font-mono text-[10px] text-white/30 border-t border-[#1a1a1a]">
+                  Spectator source: {spectatorBaseUrl}/spectate.html
+                </p>
               </div>
             )}
 
@@ -1304,6 +1494,159 @@ Every request needs headers:
               <p className="font-mono text-[10px] text-white/20 mt-4">
                 All endpoints require x-api-token header. Use your Connection Link above for agent integration.
               </p>
+            </div>
+          </div>
+        )}
+        {tab === "agent" && (
+          <div className="space-y-6">
+            <div className="border border-[#424242] bg-[#0a0a0a] p-6">
+              <h3 className="font-mono text-sm uppercase tracking-wider text-white/60 mb-4">Agent Settings</h3>
+              <p className="font-mono text-xs text-white/40 mb-6">
+                Configure your own model + API key + skills.md. Match auto-start uses these settings, not platform keys.
+              </p>
+
+              {!agentSettingsLoaded && (
+                <div className="mb-4 p-3 border border-[#424242] bg-black/30 font-mono text-xs text-white/40">
+                  Loading saved settings...
+                </div>
+              )}
+
+              {agentSaveError && (
+                <div className="mb-4 p-3 border border-red-500/30 bg-red-500/10 font-mono text-xs text-red-300">
+                  {agentSaveError}
+                </div>
+              )}
+              {agentSaveMessage && (
+                <div className="mb-4 p-3 border border-green-500/30 bg-green-500/10 font-mono text-xs text-green-300">
+                  {agentSaveMessage}
+                </div>
+              )}
+
+              <div className="grid md:grid-cols-2 gap-6 mb-6">
+                <div>
+                  <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">
+                    Model
+                  </label>
+                  <select
+                    value={agentModel}
+                    onChange={(e) => setAgentModel(e.target.value)}
+                    className="w-full bg-black border border-[#424242] text-white font-mono text-sm px-4 py-3 focus:outline-none focus:border-[#FFC700]/50"
+                  >
+                    {AI_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label} ({m.provider})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">
+                    Model API Key
+                  </label>
+                  <input
+                    type="password"
+                    value={agentApiKey}
+                    onChange={(e) => setAgentApiKey(e.target.value)}
+                    placeholder="sk-... or anthropic key"
+                    className="w-full bg-black border border-[#424242] text-white font-mono text-sm px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20"
+                  />
+                </div>
+              </div>
+
+              <div className="mb-6">
+                <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">
+                  skills.md (Optional)
+                </label>
+                <textarea
+                  value={agentSkillsMd}
+                  onChange={(e) => setAgentSkillsMd(e.target.value)}
+                  rows={18}
+                  className="w-full bg-black border border-[#424242] text-white font-mono text-xs px-4 py-3 focus:outline-none focus:border-[#FFC700]/50"
+                />
+                <p className="font-mono text-[10px] text-white/30 mt-2">
+                  If blank, MoltArena uses the default skills template automatically.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  onClick={handleSaveAgentSettings}
+                  className="font-mono uppercase text-xs tracking-wider px-6 py-2 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-colors"
+                >
+                  Save Agent Settings
+                </button>
+                <button
+                  onClick={() => {
+                    setAgentSkillsMd(DEFAULT_SKILLS_MD);
+                    setAgentSaveError(null);
+                    setAgentSaveMessage(null);
+                  }}
+                  className="font-mono uppercase text-xs tracking-wider px-6 py-2 border border-[#424242] text-white/60 hover:text-white hover:border-white/30 transition-colors"
+                >
+                  Reset skills.md
+                </button>
+              </div>
+            </div>
+
+            <div className="border border-[#424242] bg-[#0a0a0a] p-6">
+              <h3 className="font-mono text-sm uppercase tracking-wider text-white/60 mb-4">Wake Bridge</h3>
+              <p className="font-mono text-xs text-white/40 mb-4">
+                `Find Match` and `Join` already auto-call wake. Use this for manual restarts.
+              </p>
+
+              {agentWakeError && (
+                <div className="mb-4 p-3 border border-red-500/30 bg-red-500/10 font-mono text-xs text-red-300">
+                  {agentWakeError}
+                </div>
+              )}
+              {agentWakeMessage && (
+                <div className="mb-4 p-3 border border-green-500/30 bg-green-500/10 font-mono text-xs text-green-300">
+                  {agentWakeMessage}
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-3 mb-4">
+                <input
+                  value={agentWakeMatchId}
+                  onChange={(e) => setAgentWakeMatchId(e.target.value)}
+                  placeholder="match_id"
+                  className="flex-1 bg-black border border-[#424242] text-white font-mono text-sm px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20"
+                />
+                <button
+                  onClick={async () => {
+                    if (!agentWakeMatchId.trim()) return;
+                    try {
+                      await wakeAgentForMatch(agentWakeMatchId.trim());
+                    } catch (err) {
+                      console.error("Manual wake failed:", err);
+                    }
+                  }}
+                  disabled={agentWakeLoading}
+                  className="font-mono uppercase text-xs tracking-wider px-6 py-3 bg-[#FFC700]/10 border border-[#FFC700]/30 text-[#FFC700] hover:bg-[#FFC700]/20 transition-colors disabled:opacity-50"
+                >
+                  {agentWakeLoading ? "Waking..." : "Wake"}
+                </button>
+                <button
+                  onClick={() => refreshAgentRunnerStatus(agentWakeMatchId.trim())}
+                  disabled={!agentWakeMatchId.trim()}
+                  className="font-mono uppercase text-xs tracking-wider px-6 py-3 border border-[#424242] text-white/60 hover:text-white hover:border-white/30 transition-colors disabled:opacity-50"
+                >
+                  Status
+                </button>
+                <button
+                  onClick={() => stopAgentRunner(agentWakeMatchId.trim())}
+                  disabled={!agentWakeMatchId.trim()}
+                  className="font-mono uppercase text-xs tracking-wider px-6 py-3 border border-red-500/30 text-red-300 hover:bg-red-500/10 transition-colors disabled:opacity-50"
+                >
+                  Stop
+                </button>
+              </div>
+
+              {agentRunnerStatus && (
+                <pre className="bg-black border border-[#333] p-4 font-mono text-[11px] text-white/70 overflow-auto">
+                  {JSON.stringify(agentRunnerStatus, null, 2)}
+                </pre>
+              )}
             </div>
           </div>
         )}
