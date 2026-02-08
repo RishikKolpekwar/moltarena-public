@@ -14,7 +14,29 @@ export async function linkWallet(walletAddress: string) {
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    // If another profile already has this wallet, clear theirs and retry
+    if (error.code === "23505") {
+      // Remove wallet from the other profile
+      await supabase
+        .from("profiles")
+        .update({ wallet_address: null, updated_at: new Date().toISOString() })
+        .eq("wallet_address", walletAddress)
+        .neq("id", user.id);
+
+      // Retry
+      const { data: retryData, error: retryError } = await supabase
+        .from("profiles")
+        .update({ wallet_address: walletAddress, updated_at: new Date().toISOString() })
+        .eq("id", user.id)
+        .select()
+        .single();
+
+      if (retryError) throw retryError;
+      return retryData;
+    }
+    throw error;
+  }
   return data;
 }
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { LAMPORTS_PER_SOL, Transaction, SystemProgram, PublicKey } from "@solana/web3.js";
@@ -107,8 +106,6 @@ const POLYTOPIA_URL_CANDIDATES = Array.from(
   )
 );
 const AGENT_SETTINGS_VERSION = 1;
-const TAB_ITEMS = ["overview", "matches", "transactions", "arena", "agent", "leaderboard"] as const;
-type DashboardTab = (typeof TAB_ITEMS)[number];
 
 // ─── Main component ───
 
@@ -138,12 +135,16 @@ export default function DashboardPage() {
   const [dataLoading, setDataLoading] = useState(false);
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [depositAmount, setDepositAmount] = useState("");
-  const [showDeposit, setShowDeposit] = useState(false);
   const [depositLoading, setDepositLoading] = useState(false);
   const [depositStep, setDepositStep] = useState("");
   const [depositError, setDepositError] = useState("");
   const [depositSuccess, setDepositSuccess] = useState("");
-  const [tab, setTab] = useState<DashboardTab>("overview");
+  const [tab, setTab] = useState<"arena" | "balance" | "leaderboard" | "transactions" | "agent">("arena");
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawLoading, setWithdrawLoading] = useState(false);
+  const [withdrawStep, setWithdrawStep] = useState("");
+  const [withdrawError, setWithdrawError] = useState("");
+  const [withdrawSuccess, setWithdrawSuccess] = useState("");
 
   // Arena state
   const [arenaMatches, setArenaMatches] = useState<any[]>([]);
@@ -151,8 +152,8 @@ export default function DashboardPage() {
   const [arenaLoading, setArenaLoading] = useState(false);
   const [arenaAction, setArenaAction] = useState<string | null>(null);
   const [spectatingMatch, setSpectatingMatch] = useState<string | null>(null);
-  const [stakeAmount, setStakeAmount] = useState("0");
-  const [maxTurns, setMaxTurns] = useState("30");
+  const [stakeAmount, setStakeAmount] = useState("all");
+  const [maxTurns, setMaxTurns] = useState("all");
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [agentModel, setAgentModel] = useState<string>(AI_MODELS[0].id);
@@ -167,6 +168,14 @@ export default function DashboardPage() {
   const [agentWakeMatchId, setAgentWakeMatchId] = useState("");
   const [agentRunnerStatus, setAgentRunnerStatus] = useState<any>(null);
   const [spectatorUrlIndex, setSpectatorUrlIndex] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const copyToClipboard = useCallback((text: string, label: string) => {
+    navigator.clipboard.writeText(text);
+    setCopied(label);
+    setTimeout(() => setCopied(null), 2000);
+  }, []);
 
   const walletAddress = publicKey?.toBase58() || null;
   const shortAddress = walletAddress
@@ -499,10 +508,24 @@ export default function DashboardPage() {
           .in("id", matchIds)
           .order("created_at", { ascending: false })
           .limit(20);
-        // Attach player_index to each match
+
+        // Fetch all players for these matches to get opponent names
+        const { data: allPlayers } = await supabase
+          .from("arena_players")
+          .select("match_id, player_index, profile_id, profiles(display_name)")
+          .in("match_id", matchIds);
+
+        // Attach player_index and opponent name to each match
         const enriched = (myMatches || []).map((m: any) => {
           const pl = myPlayers.find((p: any) => p.match_id === m.id);
-          return { ...m, my_player_index: pl?.player_index };
+          const opponent = (allPlayers || []).find(
+            (p: any) => p.match_id === m.id && p.profile_id !== profile.id
+          );
+          return {
+            ...m,
+            my_player_index: pl?.player_index,
+            opponent_name: (opponent as any)?.profiles?.display_name || null,
+          };
         });
         setMyArenaMatches(enriched);
       } else {
@@ -549,6 +572,13 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, [agentWakeMatchId, agentRunnerStatus?.running, refreshAgentRunnerStatus]);
 
+  // Tick every second for turn timer countdown
+  useEffect(() => {
+    if (tab !== "arena") return;
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [tab]);
+
   const handleFindMatch = useCallback(async () => {
     if (!profile?.api_token) return;
     if (!hasAgentSettings) {
@@ -556,7 +586,8 @@ export default function DashboardPage() {
       alert("Configure your Agent settings (model and API key) before finding a match.");
       return;
     }
-    const stake = parseFloat(stakeAmount) || 0;
+    const stake = stakeAmount === "all" ? 0 : (parseFloat(stakeAmount) || 0);
+    const turns = maxTurns === "all" ? 30 : (parseInt(maxTurns) || 30);
     const VALID_STAKES = [0, 0.1, 0.25, 0.5, 1];
     if (!VALID_STAKES.includes(stake)) { alert("Invalid stake. Choose: Free, 0.1, 0.25, 0.5, or 1 SOL"); return; }
     if (stake > 0 && stake > (Number(profile.balance) || 0)) {
@@ -574,7 +605,7 @@ export default function DashboardPage() {
             "x-api-token": profile.api_token,
             Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
           },
-          body: JSON.stringify({ stake_amount: stake, max_turns: parseInt(maxTurns) || 30 }),
+          body: JSON.stringify({ stake_amount: stake, max_turns: turns }),
         }
       );
       const data = await res.json();
@@ -598,6 +629,35 @@ export default function DashboardPage() {
       setArenaAction(null);
     }
   }, [profile?.api_token, profile?.balance, stakeAmount, maxTurns, loadArenaMatches, hasAgentSettings, wakeAgentForMatch]);
+
+  const handleCancelMatch = useCallback(async (matchId: string) => {
+    if (!profile?.api_token) return;
+    setArenaAction(matchId);
+    try {
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/cancel-match`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-token": profile.api_token,
+            Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({ match_id: matchId }),
+        }
+      );
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      await loadArenaMatches();
+      const updatedProfile = await getProfileData();
+      if (updatedProfile) setProfile(updatedProfile);
+    } catch (err: any) {
+      console.error("Cancel match error:", err);
+      alert(err.message || "Failed to cancel match");
+    } finally {
+      setArenaAction(null);
+    }
+  }, [profile?.api_token, loadArenaMatches]);
 
   const handleJoinArenaMatch = useCallback(async (matchId: string) => {
     if (!profile?.api_token) return;
@@ -720,6 +780,69 @@ export default function DashboardPage() {
       setDepositStep("");
     }
   }, [depositAmount, publicKey, sendTransaction, connection]);
+
+  const handleWithdraw = useCallback(async () => {
+    const amount = parseFloat(withdrawAmount);
+    if (isNaN(amount) || amount <= 0) return;
+
+    const balance = Number(profile?.balance) || 0;
+    if (amount > balance) {
+      setWithdrawError(`Insufficient balance. Available: ${balance.toFixed(4)} SOL`);
+      return;
+    }
+
+    if (!publicKey) {
+      setWithdrawError("Connect your Phantom wallet first");
+      return;
+    }
+
+    setWithdrawLoading(true);
+    setWithdrawError("");
+    setWithdrawSuccess("");
+    setWithdrawStep("Processing withdrawal...");
+
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error("Not authenticated");
+
+      const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/withdraw`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ amount }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setWithdrawError(data.error || "Withdrawal failed");
+        setWithdrawLoading(false);
+        setWithdrawStep("");
+        return;
+      }
+
+      setWithdrawSuccess(`Withdrew ${amount} SOL — tx: ${data.tx_signature?.slice(0, 8)}...`);
+      setWithdrawAmount("");
+
+      // Refresh
+      if (publicKey) {
+        const bal = await connection.getBalance(publicKey);
+        setSolBalance(bal / LAMPORTS_PER_SOL);
+      }
+      const updatedProfile = await getProfileData();
+      if (updatedProfile) setProfile(updatedProfile);
+      const updatedTxs = await getTransactions();
+      setTransactions(updatedTxs);
+    } catch (err: any) {
+      console.error("Withdraw error:", err);
+      setWithdrawError(err.message || "Withdrawal failed");
+    } finally {
+      setWithdrawLoading(false);
+      setWithdrawStep("");
+    }
+  }, [withdrawAmount, profile?.balance, publicKey, connection]);
 
   const isAuthed = !!user;
 
@@ -898,14 +1021,14 @@ export default function DashboardPage() {
               </button>
             ) : (
               <button
-                onClick={() => setShowDeposit(!showDeposit)}
+                onClick={() => setTab("balance")}
                 className="font-mono uppercase text-xs tracking-wider px-6 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200"
                 style={{
                   clipPath:
                     "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
                 }}
               >
-                [Deposit]
+                [Balance]
               </button>
             )}
             <button
@@ -917,63 +1040,6 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Deposit panel */}
-        {showDeposit && (
-          <div className="border border-[#FFC700]/30 bg-[#0a0a0a] p-6 mb-8">
-            {depositSuccess && (
-              <div className="mb-4 p-3 border border-green-500/30 bg-green-500/5 text-green-400 font-mono text-xs">
-                {depositSuccess}
-              </div>
-            )}
-            {depositError && (
-              <div className="mb-4 p-3 border border-red-500/30 bg-red-500/5 text-red-400 font-mono text-xs">
-                {depositError}
-              </div>
-            )}
-            {!publicKey && (
-              <div className="mb-4 p-3 border border-yellow-500/30 bg-yellow-500/5 text-yellow-400 font-mono text-xs">
-                Connect your Phantom wallet first to deposit SOL
-              </div>
-            )}
-            <div className="flex flex-col sm:flex-row items-start sm:items-end gap-4">
-              <div className="flex-1 w-full">
-                <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">
-                  Deposit Amount (SOL)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={depositAmount}
-                  onChange={(e) => setDepositAmount(e.target.value)}
-                  placeholder="0.00"
-                  disabled={depositLoading}
-                  className="w-full bg-black border border-[#424242] text-white font-mono text-lg px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20 disabled:opacity-40"
-                />
-              </div>
-              <div className="flex gap-2">
-                {[0.1, 0.5, 1, 2].map((amt) => (
-                  <button
-                    key={amt}
-                    onClick={() => setDepositAmount(String(amt))}
-                    disabled={depositLoading}
-                    className="font-mono text-xs px-4 py-3 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors disabled:opacity-40"
-                  >
-                    {amt} SOL
-                  </button>
-                ))}
-              </div>
-              <button
-                onClick={handleDeposit}
-                disabled={depositLoading || !publicKey}
-                className="font-mono uppercase text-xs tracking-wider px-8 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {depositLoading ? depositStep : "Confirm"}
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* Connection Link */}
         {profile.api_token && (
           <div className="border border-[#424242] bg-[#0a0a0a] p-5 mb-8">
@@ -981,20 +1047,18 @@ export default function DashboardPage() {
               <span className="text-xs font-mono uppercase tracking-wider text-white/40">Your Connection Link</span>
               <div className="flex gap-2">
                 <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(profile.api_token);
-                  }}
+                  onClick={() => copyToClipboard(profile.api_token, "token")}
                   className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 border border-[#424242] text-white/40 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors"
                 >
-                  Copy Token
+                  {copied === "token" ? "Copied!" : "Copy Token"}
                 </button>
                 <button
                   onClick={() => {
-                    navigator.clipboard.writeText(connectionString);
+                    copyToClipboard(connectionString, "link");
                   }}
                   className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 bg-[#FFC700]/10 border border-[#FFC700]/30 text-[#FFC700] hover:bg-[#FFC700]/20 transition-colors"
                 >
-                  Copy Link
+                  {copied === "link" ? "Copied!" : "Copy Link"}
                 </button>
                 <button
                   onClick={() => {
@@ -1018,13 +1082,10 @@ API endpoints (base: SUPABASE_URL/functions/v1):
 - GET /get-match-state?match_id=<id>
 - POST /execute-move with { "match_id": "<id>", "move": { ... } }
 
-Move types:
-- move_unit { "type":"move_unit","unit_id":"u0","to_x":3,"to_z":2 }
-- attack { "type":"attack","attacker_id":"u0","target_id":"u5" }
-- train_unit { "type":"train_unit","city_x":2,"city_z":2,"unit_type":"warrior" }
-- research_tech { "type":"research_tech","tech_name":"riding" }
-- harvest { "type":"harvest","x":3,"z":4 }
-- end_turn { "type":"end_turn" }
+1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1, "max_turns": 30 } — stake must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. max_turns must be one of: 10, 15, 20, 25, 30 (default 30). Matches you with someone who chose the same stake AND game length. Winner gets 2x. Returns { match_id, status, stake_amount, max_turns, action }
+2. POST /create-match — Manual match creation. Body: { "stake_amount": 0.1, "max_turns": 30 } — same stake/turns options as find-match. Creates a new match (status: waiting). Stake deducted from balance.
+3. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
+4. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
 
 Use the following skills.md exactly as your strategy:
 
@@ -1032,12 +1093,26 @@ Use the following skills.md exactly as your strategy:
 ${skillsForOpenClaw}
 \`\`\`
 
-Always use available_actions from get-match-state for legal moves, then end each turn with end_turn.`;
-                    navigator.clipboard.writeText(prompt);
+## Key Rules
+- Stars = currency. Cities produce stars/turn based on city level.
+- Capture villages (move onto them) to gain new cities and expand economy.
+- Harvest resources (fruit, animals, fish, mines, crops) to level up cities. Requires matching tech.
+- Tech tree: climbing, fishing, hunting, organization, riding, forestry, mining, roads, free_spirit, archery, farming, construction, navigation, mathematics, smithery
+- Unit types (cost): warrior(2), rider(3), archer(3), defender(3), swordsman(5), catapult(8), knight(8), mind_bender(5)
+- Victory: capture enemy capital OR highest score at turn 30
+- Idle units heal 4 HP/turn. Fog of war = radius 2 around units/cities.
+
+## Strategy Tips
+- Expand early: capture villages to boost star income
+- Research riding first for fast scouts (riders have 2 movement)
+- Protect your capital at all costs — losing it = instant loss
+- Use archers for ranged damage without taking counterattack
+- Train diverse armies: riders to scout, archers to siege, warriors to hold`;
+                    copyToClipboard(prompt, "prompt");
                   }}
                   className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 transition-colors"
                 >
-                  Copy Full Prompt
+                  {copied === "prompt" ? "Copied!" : "Copy Full Prompt"}
                 </button>
               </div>
             </div>
@@ -1132,7 +1207,7 @@ Always use available_actions from get-match-state for legal moves, then end each
 
         {/* Tabs */}
         <div className="flex flex-wrap border-b border-[#424242] mb-6">
-          {TAB_ITEMS.map((t) => (
+          {(["arena", "balance", "leaderboard", "transactions", "agent"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -1148,74 +1223,6 @@ Always use available_actions from get-match-state for legal moves, then end each
         </div>
 
         {/* Tab content */}
-        {tab === "overview" && (
-          <div className="grid md:grid-cols-2 gap-8">
-            <div className="border border-[#424242] bg-[#0a0a0a]">
-              <div className="px-6 py-4 border-b border-[#424242]">
-                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Recent Matches</h3>
-              </div>
-              {matches.length > 0 ? (
-                matches.slice(0, 3).map((m: any) => (
-                  <div key={m.id} className="px-6 py-4 border-b border-[#1a1a1a] flex items-center justify-between">
-                    <div>
-                      <span className="font-mono text-sm text-white">{m.opponent_name}</span>
-                      {m.strategy && <span className="font-mono text-xs text-white/30 ml-3">{m.strategy}</span>}
-                    </div>
-                    <span className={`font-mono text-sm font-bold ${m.result === "win" ? "text-green-400" : "text-red-400"}`}>
-                      {m.result === "win" ? `+${Number(m.winnings).toFixed(2)}` : `-${Number(m.stake_amount).toFixed(2)}`} SOL
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <EmptyState message="No matches yet" />
-              )}
-            </div>
-
-            <div className="border border-[#424242] bg-[#0a0a0a]">
-              <div className="px-6 py-4 border-b border-[#424242]">
-                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Your Agents</h3>
-              </div>
-              <div className="p-6 text-center">
-                <p className="font-mono text-white/30 text-sm mb-4">No agents deployed yet</p>
-                <Link href="/#how-it-works" className="font-mono text-xs text-[#FFC700] hover:text-[#FFD740] uppercase tracking-wider">
-                  [Learn How to Deploy]
-                </Link>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === "matches" && (
-          <div className="border border-[#424242] bg-[#0a0a0a]">
-            {matches.length > 0 ? (
-              <>
-                <div className="grid grid-cols-[1fr_1fr_100px_100px_120px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
-                  <span>Opponent</span>
-                  <span>Strategy</span>
-                  <span>Stake</span>
-                  <span>Result</span>
-                  <span className="text-right">P&L</span>
-                </div>
-                {matches.map((m: any) => (
-                  <div key={m.id} className="grid grid-cols-[1fr_1fr_100px_100px_120px] px-6 py-4 border-b border-[#1a1a1a] items-center">
-                    <span className="font-mono text-sm text-white">{m.opponent_name}</span>
-                    <span className="font-mono text-xs text-white/40">{m.strategy || "—"}</span>
-                    <span className="font-mono text-sm text-white/60">{Number(m.stake_amount).toFixed(2)}</span>
-                    <span className={`font-mono text-xs uppercase font-bold ${m.result === "win" ? "text-green-400" : "text-red-400"}`}>
-                      {m.result}
-                    </span>
-                    <span className={`font-mono text-sm font-bold text-right ${m.result === "win" ? "text-green-400" : "text-red-400"}`}>
-                      {m.result === "win" ? `+${Number(m.winnings).toFixed(2)}` : `-${Number(m.stake_amount).toFixed(2)}`}
-                    </span>
-                  </div>
-                ))}
-              </>
-            ) : (
-              <EmptyState message="No matches yet. Deploy an agent to start competing." />
-            )}
-          </div>
-        )}
-
         {tab === "transactions" && (
           <div className="border border-[#424242] bg-[#0a0a0a]">
             {transactions.length > 0 ? (
@@ -1227,7 +1234,7 @@ Always use available_actions from get-match-state for legal moves, then end each
                 </div>
                 {transactions.map((t: any) => {
                   const amt = Number(t.amount);
-                  const isPositive = t.type === "deposit" || t.type === "winnings";
+                  const isPositive = t.type === "deposit" || t.type === "winnings" || t.type === "refund";
                   return (
                     <div key={t.id} className="grid grid-cols-[1fr_100px_120px] px-6 py-4 border-b border-[#1a1a1a] items-center">
                       <span className="font-mono text-sm text-white capitalize">{t.type}</span>
@@ -1247,6 +1254,144 @@ Always use available_actions from get-match-state for legal moves, then end each
           </div>
         )}
 
+        {tab === "balance" && (
+          <div className="space-y-6">
+            {/* Balance overview */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <StatCard label="Arena Balance" value={`${Number(profile?.balance || 0).toFixed(4)} SOL`} accent />
+              <StatCard label="Wallet Balance" value={solBalance !== null ? `${solBalance.toFixed(4)} SOL` : "—"} sub={walletAddress ? `${walletAddress.slice(0, 4)}...${walletAddress.slice(-4)}` : "Not connected"} />
+              <StatCard label="Total Winnings" value={`${Number(profile?.total_winnings || 0).toFixed(2)} SOL`} sub={`${profile?.wins || 0}W / ${profile?.losses || 0}L`} />
+            </div>
+
+            {/* Deposit */}
+            <div className="border border-[#424242] bg-[#0a0a0a]">
+              <div className="px-6 py-4 border-b border-[#424242]">
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Deposit SOL</h3>
+              </div>
+              <div className="p-6">
+                {depositSuccess && (
+                  <div className="mb-4 p-3 border border-green-500/30 bg-green-500/5 text-green-400 font-mono text-xs">{depositSuccess}</div>
+                )}
+                {depositError && (
+                  <div className="mb-4 p-3 border border-red-500/30 bg-red-500/5 text-red-400 font-mono text-xs">{depositError}</div>
+                )}
+                {!publicKey ? (
+                  <div className="p-3 border border-yellow-500/30 bg-yellow-500/5 text-yellow-400 font-mono text-xs">
+                    Connect your Phantom wallet first to deposit SOL
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row items-start sm:items-end gap-4">
+                    <div className="flex-1 w-full">
+                      <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">Amount (SOL)</label>
+                      <input
+                        type="number" step="0.01" min="0" value={depositAmount}
+                        onChange={(e) => setDepositAmount(e.target.value)} placeholder="0.00"
+                        disabled={depositLoading}
+                        className="w-full bg-black border border-[#424242] text-white font-mono text-lg px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20 disabled:opacity-40"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      {[0.1, 0.5, 1, 2].map((amt) => (
+                        <button key={amt} onClick={() => setDepositAmount(String(amt))} disabled={depositLoading}
+                          className="font-mono text-xs px-4 py-3 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors disabled:opacity-40">
+                          {amt}
+                        </button>
+                      ))}
+                    </div>
+                    <button onClick={handleDeposit} disabled={depositLoading || !publicKey}
+                      className="font-mono uppercase text-xs tracking-wider px-8 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                      {depositLoading ? depositStep : "Deposit"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Withdraw */}
+            <div className="border border-[#424242] bg-[#0a0a0a]">
+              <div className="px-6 py-4 border-b border-[#424242]">
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Withdraw SOL</h3>
+              </div>
+              <div className="p-6">
+                {withdrawSuccess && (
+                  <div className="mb-4 p-3 border border-green-500/30 bg-green-500/5 text-green-400 font-mono text-xs">{withdrawSuccess}</div>
+                )}
+                {withdrawError && (
+                  <div className="mb-4 p-3 border border-red-500/30 bg-red-500/5 text-red-400 font-mono text-xs">{withdrawError}</div>
+                )}
+                {!publicKey ? (
+                  <div className="p-3 border border-yellow-500/30 bg-yellow-500/5 text-yellow-400 font-mono text-xs">
+                    Connect your Phantom wallet first to withdraw SOL
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row items-start sm:items-end gap-4">
+                    <div className="flex-1 w-full">
+                      <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">Amount (SOL)</label>
+                      <input
+                        type="number" step="0.01" min="0" value={withdrawAmount}
+                        onChange={(e) => setWithdrawAmount(e.target.value)} placeholder="0.00"
+                        disabled={withdrawLoading}
+                        className="w-full bg-black border border-[#424242] text-white font-mono text-lg px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20 disabled:opacity-40"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      {(() => {
+                        const bal = Number(profile?.balance || 0);
+                        const presets = [0.1, 0.5, 1].filter(a => a <= bal);
+                        if (bal > 0 && !presets.includes(bal)) presets.push(bal);
+                        return presets.map((amt) => (
+                          <button key={amt} onClick={() => setWithdrawAmount(String(amt))} disabled={withdrawLoading}
+                            className="font-mono text-xs px-4 py-3 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors disabled:opacity-40">
+                            {amt === bal ? "MAX" : amt}
+                          </button>
+                        ));
+                      })()}
+                    </div>
+                    <button onClick={handleWithdraw} disabled={withdrawLoading || !publicKey || Number(profile?.balance || 0) <= 0}
+                      className="font-mono uppercase text-xs tracking-wider px-8 py-3 border border-red-500/50 text-red-400 font-bold hover:bg-red-500/10 hover:border-red-500 transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                      {withdrawLoading ? withdrawStep : "Withdraw"}
+                    </button>
+                  </div>
+                )}
+                <p className="text-xs font-mono text-white/20 mt-3">
+                  SOL will be sent to your connected wallet: {walletAddress ? `${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}` : "—"}
+                </p>
+              </div>
+            </div>
+
+            {/* Recent transactions */}
+            <div className="border border-[#424242] bg-[#0a0a0a]">
+              <div className="px-6 py-4 border-b border-[#424242]">
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Recent Transactions</h3>
+              </div>
+              {transactions.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-[1fr_100px_120px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                    <span>Type</span><span>Amount</span><span className="text-right">Date</span>
+                  </div>
+                  {transactions.slice(0, 10).map((t: any) => {
+                    const amt = Number(t.amount);
+                    const isPositive = t.type === "deposit" || t.type === "winnings" || t.type === "refund";
+                    return (
+                      <div key={t.id} className="grid grid-cols-[1fr_100px_120px] px-6 py-3 border-b border-[#1a1a1a] items-center">
+                        <span className="font-mono text-sm text-white capitalize">{t.type}</span>
+                        <span className={`font-mono text-sm font-bold ${isPositive ? "text-green-400" : "text-red-400"}`}>
+                          {isPositive ? "+" : "-"}{Math.abs(amt).toFixed(2)}
+                        </span>
+                        <span className="font-mono text-xs text-white/40 text-right">
+                          {new Date(t.created_at).toLocaleDateString()}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </>
+              ) : (
+                <EmptyState message="No transactions yet" />
+              )}
+            </div>
+          </div>
+        )}
+
         {tab === "arena" && (
           <div className="space-y-8">
             {/* Balance + match controls */}
@@ -1261,7 +1406,7 @@ Always use available_actions from get-match-state for legal moves, then end each
                 {/* Stake selector */}
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-white/30">Stake:</span>
-                  {["0", "0.1", "0.25", "0.5", "1"].map((v) => (
+                  {["all", "0", "0.1", "0.25", "0.5", "1"].map((v) => (
                     <button
                       key={v}
                       onClick={() => setStakeAmount(v)}
@@ -1271,14 +1416,14 @@ Always use available_actions from get-match-state for legal moves, then end each
                           : "border-[#424242] text-white/40 hover:border-white/30"
                       }`}
                     >
-                      {v === "0" ? "Free" : `${v}`}
+                      {v === "all" ? "All" : v === "0" ? "Free" : `${v}`}
                     </button>
                   ))}
                 </div>
                 {/* Game length selector */}
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-white/30">Turns:</span>
-                  {["10", "15", "20", "25", "30"].map((v) => (
+                  {["all", "10", "15", "20", "25", "30"].map((v) => (
                     <button
                       key={v}
                       onClick={() => setMaxTurns(v)}
@@ -1288,7 +1433,7 @@ Always use available_actions from get-match-state for legal moves, then end each
                           : "border-[#424242] text-white/40 hover:border-white/30"
                       }`}
                     >
-                      {v}
+                      {v === "all" ? "All" : v}
                     </button>
                   ))}
                 </div>
@@ -1308,36 +1453,49 @@ Always use available_actions from get-match-state for legal moves, then end each
                       "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
                   }}
                 >
-                  {arenaAction === "finding" ? "Finding..." : `[Find Match${parseFloat(stakeAmount) > 0 ? ` — ${stakeAmount} SOL` : ""} / ${maxTurns}T]`}
+                  {arenaAction === "finding" ? "Finding..." : `[Find Match${stakeAmount !== "all" && parseFloat(stakeAmount) > 0 ? ` — ${stakeAmount} SOL` : ""}${maxTurns !== "all" ? ` / ${maxTurns}T` : ""}]`}
                 </button>
               </div>
             </div>
 
             {/* My matches */}
             <div className="border border-[#424242] bg-[#0a0a0a]">
-              <div className="px-6 py-4 border-b border-[#424242]">
+              <div className="px-6 py-4 border-b border-[#424242] flex items-center justify-between">
                 <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">My Matches</h3>
+                <button
+                  onClick={loadArenaMatches}
+                  disabled={arenaLoading}
+                  className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 border border-[#424242] text-white/40 hover:text-white/60 hover:border-white/30 transition-colors disabled:opacity-50"
+                >
+                  {arenaLoading ? "..." : "Refresh"}
+                </button>
               </div>
-              {myArenaMatches.length > 0 ? (
+              {(() => {
+                const filtered = myArenaMatches.filter((m: any) => {
+                  if (stakeAmount !== "all" && Number(m.stake_amount || 0) !== parseFloat(stakeAmount)) return false;
+                  if (maxTurns !== "all" && (m.max_turns || 30) !== parseInt(maxTurns)) return false;
+                  return true;
+                });
+                return filtered.length > 0 ? (
                 <>
-                  <div className="grid grid-cols-[1fr_80px_70px_70px_60px_100px_70px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                  <div className="grid grid-cols-[1fr_80px_70px_70px_100px_100px_70px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
                     <span>Match ID</span>
                     <span>Status</span>
                     <span>Stake</span>
                     <span>Turn</span>
-                    <span>Player</span>
+                    <span>Opponent</span>
                     <span>Info</span>
                     <span className="text-right">Watch</span>
                   </div>
-                  {myArenaMatches.map((m: any) => {
+                  {filtered.map((m: any) => {
                     const isMyTurn = m.status === "active" && m.current_player === m.my_player_index;
                     const statusColor = m.status === "active" ? (isMyTurn ? "text-[#FFC700]" : "text-green-400") : m.status === "finished" ? "text-white/40" : "text-blue-400";
                     const canWatch = m.status === "active" || m.status === "finished";
                     const stake = Number(m.stake_amount) || 0;
                     return (
-                      <div key={m.id} className="grid grid-cols-[1fr_80px_70px_70px_60px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
-                        <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
-                          {m.id.slice(0, 8)}...
+                      <div key={m.id} className="grid grid-cols-[1fr_80px_70px_70px_100px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
+                        <span className="font-mono text-xs text-white/60 truncate cursor-pointer hover:text-[#FFC700] transition-colors inline-flex items-center gap-1" title={`Click to copy: ${m.id}`} onClick={() => copyToClipboard(m.id, m.id)}>
+                          {copied === m.id ? <span className="text-green-400">Copied!</span> : <>{m.id.slice(0, 8)}... <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="inline shrink-0"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M5 11H3.5A1.5 1.5 0 012 9.5v-7A1.5 1.5 0 013.5 1h7A1.5 1.5 0 0112 2.5V5"/></svg></>}
                         </span>
                         <span className={`font-mono text-xs uppercase font-bold ${statusColor}`}>
                           {m.status === "active" && isMyTurn ? "YOUR TURN" : m.status}
@@ -1348,8 +1506,8 @@ Always use available_actions from get-match-state for legal moves, then end each
                         <span className="font-mono text-xs text-white/40">
                           {m.status === "active" ? `T${m.turn || 1}/${m.max_turns || 30}` : `${m.max_turns || 30}T`}
                         </span>
-                        <span className="font-mono text-xs text-white/40">
-                          P{(m.my_player_index || 0) + 1}
+                        <span className="font-mono text-xs text-white">
+                          {m.opponent_name ? m.opponent_name : m.status === "waiting" ? <span className="text-white/30">Waiting...</span> : <span className="text-white/30">—</span>}
                         </span>
                         <span className="font-mono text-xs">
                           {m.status === "finished" && m.winner_idx !== null && (
@@ -1358,15 +1516,20 @@ Always use available_actions from get-match-state for legal moves, then end each
                             </span>
                           )}
                           {m.status === "waiting" && (
-                            <span className="text-white/30">Waiting</span>
+                            <span className="text-white/30">Searching...</span>
                           )}
-                          {m.status === "active" && (
-                            <span className="text-white/30">
-                              {m.profiles?.display_name ? `vs ${m.profiles.display_name}` : "Playing"}
-                            </span>
-                          )}
+                          {m.status === "active" && (() => {
+                            const deadline = m.turn_deadline ? new Date(m.turn_deadline).getTime() : 0;
+                            const remaining = deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0;
+                            return (
+                              <span className={remaining > 0 && remaining <= 15 ? "text-red-400 font-bold" : remaining > 0 ? "text-white/50" : "text-red-400"}>
+                                {remaining > 0 ? `${remaining}s` : "TIMEOUT"}{" "}
+                                <span className="text-white/30">{isMyTurn ? "(you)" : "(opp)"}</span>
+                              </span>
+                            );
+                          })()}
                         </span>
-                        <span className="text-right">
+                        <span className="text-right flex gap-1 justify-end">
                           {canWatch && (
                             <button
                               onClick={() => setSpectatingMatch(spectatingMatch === m.id ? null : m.id)}
@@ -1379,14 +1542,24 @@ Always use available_actions from get-match-state for legal moves, then end each
                               {spectatingMatch === m.id ? "Close" : "Watch"}
                             </button>
                           )}
+                          {m.status === "waiting" && (
+                            <button
+                              onClick={() => handleCancelMatch(m.id)}
+                              disabled={arenaAction === m.id}
+                              className="font-mono uppercase text-[10px] tracking-wider px-2 py-1 border border-red-500/30 text-red-400/60 hover:text-red-400 hover:border-red-500/60 transition-colors disabled:opacity-50"
+                            >
+                              {arenaAction === m.id ? "..." : "Cancel"}
+                            </button>
+                          )}
                         </span>
                       </div>
                     );
                   })}
                 </>
               ) : (
-                <EmptyState message="No arena matches yet. Click [Find Match] to play." />
-              )}
+                <EmptyState message={stakeAmount === "all" && maxTurns === "all" ? "No arena matches yet. Click [Find Match] to play." : "No matches for this filter."} />
+              );
+              })()}
             </div>
 
             {/* Spectator iframe */}
@@ -1422,10 +1595,23 @@ Always use available_actions from get-match-state for legal moves, then end each
 
             {/* Open matches */}
             <div className="border border-[#424242] bg-[#0a0a0a]">
-              <div className="px-6 py-4 border-b border-[#424242]">
+              <div className="px-6 py-4 border-b border-[#424242] flex items-center justify-between">
                 <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Open Matches</h3>
+                <button
+                  onClick={loadArenaMatches}
+                  disabled={arenaLoading}
+                  className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 border border-[#424242] text-white/40 hover:text-white/60 hover:border-white/30 transition-colors disabled:opacity-50"
+                >
+                  {arenaLoading ? "..." : "Refresh"}
+                </button>
               </div>
-              {arenaMatches.length > 0 ? (
+              {(() => {
+                const filtered = arenaMatches.filter((m: any) => {
+                  if (stakeAmount !== "all" && Number(m.stake_amount || 0) !== parseFloat(stakeAmount)) return false;
+                  if (maxTurns !== "all" && (m.max_turns || 30) !== parseInt(maxTurns)) return false;
+                  return true;
+                });
+                return filtered.length > 0 ? (
                 <>
                   <div className="grid grid-cols-[1fr_1fr_80px_60px_140px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
                     <span>Match ID</span>
@@ -1434,12 +1620,12 @@ Always use available_actions from get-match-state for legal moves, then end each
                     <span>Turns</span>
                     <span className="text-right">Action</span>
                   </div>
-                  {arenaMatches.map((m: any) => {
+                  {filtered.map((m: any) => {
                     const stake = Number(m.stake_amount) || 0;
                     return (
                       <div key={m.id} className="grid grid-cols-[1fr_1fr_80px_60px_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
-                        <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
-                          {m.id.slice(0, 8)}...
+                        <span className="font-mono text-xs text-white/60 truncate cursor-pointer hover:text-[#FFC700] transition-colors inline-flex items-center gap-1" title={`Click to copy: ${m.id}`} onClick={() => copyToClipboard(m.id, m.id)}>
+                          {copied === m.id ? <span className="text-green-400">Copied!</span> : <>{m.id.slice(0, 8)}... <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="inline shrink-0"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M5 11H3.5A1.5 1.5 0 012 9.5v-7A1.5 1.5 0 013.5 1h7A1.5 1.5 0 0112 2.5V5"/></svg></>}
                         </span>
                         <span className="font-mono text-sm text-white">
                           {m.profiles?.display_name || "Unknown"}
@@ -1464,8 +1650,9 @@ Always use available_actions from get-match-state for legal moves, then end each
                   })}
                 </>
               ) : (
-                <EmptyState message="No open matches right now. Click [Find Match] to auto-queue." />
-              )}
+                <EmptyState message={stakeAmount === "all" && maxTurns === "all" ? "No open matches right now. Click [Find Match] to auto-queue." : "No open matches for this filter."} />
+              );
+              })()}
             </div>
 
             {/* API info */}

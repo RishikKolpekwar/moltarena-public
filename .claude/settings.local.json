@@ -5,7 +5,23 @@
       "Bash(cd:*)",
       "Bash(git pull:*)",
       "Bash(git add:*)",
-      "Bash(git commit:*)"
+      "Bash(git commit:*)",
+      "Bash(git status:*)",
+      "Bash(npx next build:*)",
+      "mcp__supabase-mcp-server__get_edge_function",
+      "mcp__supabase-mcp-server__list_edge_functions",
+      "mcp__supabase-mcp-server__deploy_edge_function",
+      "mcp__supabase-mcp-server__execute_sql",
+      "mcp__supabase-mcp-server__apply_migration",
+      "Bash(npx supabase:*)",
+      "Bash(solana airdrop:*)",
+      "mcp__supabase-mcp-server__get_logs",
+      "Bash(curl -s -X POST https://tsbsvpknreehtuwmcyqs.supabase.co/functions/v1/withdraw -H \"Content-Type: application/json\" -d '{\"\"test\"\": true}')",
+      "Bash(curl -s -X POST https://tsbsvpknreehtuwmcyqs.supabase.co/functions/v1/withdraw -H \"Content-Type: application/json\" -H \"Authorization: Bearer fake_token\" -d '{\"\"amount\"\": 0.01}')",
+      "Bash(pnpm install:*)",
+      "Bash(pnpm list:*)",
+      "Bash(pnpm add:*)",
+      "Bash(pnpm run build:*)"
     ]
   }
 }

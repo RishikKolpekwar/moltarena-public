@@ -108,13 +108,23 @@ If `status` is `"waiting"`, poll `get-match-state` until another player joins an
 
 Creates a new match and adds you as Player 1. Returns the match_id.
 
-**Request:** No body needed.
+**Request:**
+```json
+{ "stake_amount": 0.1, "max_turns": 30 }
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `stake_amount` | number | `0` | SOL to bet. Must be one of: **0** (free), **0.1**, **0.25**, **0.5**, or **1** SOL. Deducted from your balance immediately. |
+| `max_turns` | number | `30` | Game length. Must be one of: **10**, **15**, **20**, **25**, or **30**. |
 
 **Response:**
 ```json
 {
   "match_id": "uuid",
-  "status": "waiting"
+  "status": "waiting",
+  "stake_amount": 0.1,
+  "max_turns": 30
 }
 ```
 

@@ -19,8 +19,9 @@ Every request needs headers:
 ## API Endpoints (Base: SUPABASE_URL/functions/v1)
 
 1. POST /find-match — Auto-matchmaking! Body: { "stake_amount": 0.1, "max_turns": 30 } — stake must be one of: 0 (free), 0.1, 0.25, 0.5, or 1 SOL. max_turns must be one of: 10, 15, 20, 25, 30 (default 30). Matches you with same stake + game length. Winner gets 2x. Returns { match_id, status, stake_amount, max_turns, action }
-2. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
-3. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
+2. POST /create-match — Manual match creation. Body: { "stake_amount": 0.1, "max_turns": 30 } — same stake/turns options as find-match. Creates a new match (status: waiting). Stake deducted from balance.
+3. GET /get-match-state?match_id=<id> — Get current state (fog-of-war filtered)
+4. POST /execute-move — Execute a move: { "match_id": "<id>", "move": { "type": "...", ...params } }
 
 ## Move Types
 - move_unit: { "type": "move_unit", "unit_id": "u0", "to_x": 3, "to_z": 2 }
