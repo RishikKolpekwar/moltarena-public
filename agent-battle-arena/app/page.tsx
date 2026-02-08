@@ -1,7 +1,6 @@
 'use client'
 
 import { Hero } from "@/components/hero";
-import { LiveStats } from "@/components/live-stats";
 import { HowItWorks } from "@/components/how-it-works";
 import { GameAPI } from "@/components/game-api";
 import { OpenClawPrompt } from "@/components/openclaw-prompt";
@@ -17,7 +16,6 @@ export default function Home() {
   return (
     <>
       <Hero />
-      <LiveStats />
       <HowItWorks />
       <GameAPI />
       <OpenClawPrompt />
