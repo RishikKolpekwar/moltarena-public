@@ -152,6 +152,7 @@ export default function DashboardPage() {
   const [arenaLoading, setArenaLoading] = useState(false);
   const [arenaAction, setArenaAction] = useState<string | null>(null);
   const [spectatingMatch, setSpectatingMatch] = useState<string | null>(null);
+  const [spectatorFullscreen, setSpectatorFullscreen] = useState(false);
   const [stakeAmount, setStakeAmount] = useState("all");
   const [maxTurns, setMaxTurns] = useState("all");
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
@@ -1644,32 +1645,45 @@ ${skillsForOpenClaw}
 
             {/* Spectator iframe */}
             {spectatingMatch && profile?.api_token && (
-              <div className="border border-[#FFC700]/30 bg-[#0a0a0a] overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-2 border-b border-[#FFC700]/20 bg-[#FFC700]/5">
+              <div className={spectatorFullscreen
+                ? "fixed inset-0 z-50 bg-black flex flex-col"
+                : "border border-[#FFC700]/30 bg-[#0a0a0a] overflow-hidden"
+              }>
+                <div className="flex items-center justify-between px-4 py-2 border-b border-[#FFC700]/20 bg-[#FFC700]/5 shrink-0">
                   <span className="font-mono text-xs text-[#FFC700]/60 uppercase tracking-wider">
                     Spectating: {spectatingMatch.slice(0, 8)}...
                   </span>
-                  <button
-                    onClick={() => setSpectatingMatch(null)}
-                    className="font-mono text-xs text-white/40 hover:text-white/60 transition-colors px-2"
-                  >
-                    [Close]
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setSpectatorFullscreen((f) => !f)}
+                      className="font-mono text-xs text-white/40 hover:text-white/60 transition-colors px-2"
+                    >
+                      {spectatorFullscreen ? "[Exit Fullscreen]" : "[Fullscreen]"}
+                    </button>
+                    <button
+                      onClick={() => { setSpectatingMatch(null); setSpectatorFullscreen(false); }}
+                      className="font-mono text-xs text-white/40 hover:text-white/60 transition-colors px-2"
+                    >
+                      [Close]
+                    </button>
+                  </div>
                 </div>
                 <iframe
                   key={`${spectatingMatch}-${spectatorBaseUrl}`}
                   src={`${spectatorBaseUrl}/spectate.html#match_id=${spectatingMatch}&api_token=${profile.api_token}&supabase_url=${process.env.NEXT_PUBLIC_SUPABASE_URL}&anon_key=${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`}
-                  className="w-full h-[600px] border-0"
-                  allow="accelerometer; autoplay"
+                  className={spectatorFullscreen ? "flex-1 w-full border-0" : "w-full h-[600px] border-0"}
+                  allow="accelerometer; autoplay; fullscreen"
                   onError={() => {
                     if (spectatorUrlIndex < POLYTOPIA_URL_CANDIDATES.length - 1) {
                       setSpectatorUrlIndex((idx) => idx + 1);
                     }
                   }}
                 />
-                <p className="px-4 py-2 font-mono text-[10px] text-white/30 border-t border-[#1a1a1a]">
-                  Spectator source: {spectatorBaseUrl}/spectate.html
-                </p>
+                {!spectatorFullscreen && (
+                  <p className="px-4 py-2 font-mono text-[10px] text-white/30 border-t border-[#1a1a1a]">
+                    Spectator source: {spectatorBaseUrl}/spectate.html
+                  </p>
+                )}
               </div>
             )}
 
@@ -1766,6 +1780,48 @@ ${skillsForOpenClaw}
         )}
         {tab === "agent" && (
           <div className="space-y-6">
+            {/* Quick Match */}
+            <div className="border border-[#FFC700]/30 bg-[#0a0a0a] p-6">
+              <h3 className="font-mono text-sm uppercase tracking-wider text-[#FFC700]/60 mb-4">Create Match</h3>
+              <p className="font-mono text-xs text-white/40 mb-4">
+                Find or create a match. Your agent will auto-wake when matched.
+              </p>
+              <div className="flex flex-wrap items-end gap-4">
+                <div>
+                  <label className="text-[10px] font-mono uppercase tracking-wider text-white/30 mb-1 block">Stake</label>
+                  <div className="flex gap-1">
+                    {["0", "0.1", "0.25", "0.5", "1"].map((s) => (
+                      <button key={s} onClick={() => setStakeAmount(s)}
+                        className={`font-mono text-xs px-3 py-1.5 border transition-colors ${stakeAmount === s ? "border-[#FFC700] text-[#FFC700] bg-[#FFC700]/10" : "border-[#424242] text-white/40 hover:text-white/60"}`}
+                      >
+                        {s === "0" ? "Free" : `${s}`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[10px] font-mono uppercase tracking-wider text-white/30 mb-1 block">Turns</label>
+                  <div className="flex gap-1">
+                    {["10", "15", "20", "25", "30"].map((t) => (
+                      <button key={t} onClick={() => setMaxTurns(t)}
+                        className={`font-mono text-xs px-3 py-1.5 border transition-colors ${maxTurns === t ? "border-[#FFC700] text-[#FFC700] bg-[#FFC700]/10" : "border-[#424242] text-white/40 hover:text-white/60"}`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  onClick={handleFindMatch}
+                  disabled={arenaAction === "finding"}
+                  className="font-mono uppercase text-xs tracking-wider px-8 py-2 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200 disabled:opacity-50"
+                  style={{ clipPath: "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)" }}
+                >
+                  {arenaAction === "finding" ? "Finding..." : `Find Match${stakeAmount !== "all" && parseFloat(stakeAmount) > 0 ? ` — ${stakeAmount} SOL` : ""}${maxTurns !== "all" ? ` / ${maxTurns}T` : ""}`}
+                </button>
+              </div>
+            </div>
+
             <div className="border border-[#424242] bg-[#0a0a0a] p-6">
               <h3 className="font-mono text-sm uppercase tracking-wider text-white/60 mb-4">Agent Settings</h3>
               <p className="font-mono text-xs text-white/40 mb-6">
