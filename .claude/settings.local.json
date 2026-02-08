@@ -14,7 +14,10 @@
       "mcp__supabase-mcp-server__execute_sql",
       "mcp__supabase-mcp-server__apply_migration",
       "Bash(npx supabase:*)",
-      "Bash(solana airdrop:*)"
+      "Bash(solana airdrop:*)",
+      "mcp__supabase-mcp-server__get_logs",
+      "Bash(curl -s -X POST https://tsbsvpknreehtuwmcyqs.supabase.co/functions/v1/withdraw -H \"Content-Type: application/json\" -d '{\"\"test\"\": true}')",
+      "Bash(curl -s -X POST https://tsbsvpknreehtuwmcyqs.supabase.co/functions/v1/withdraw -H \"Content-Type: application/json\" -H \"Authorization: Bearer fake_token\" -d '{\"\"amount\"\": 0.01}')"
     ]
   }
 }

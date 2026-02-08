@@ -617,7 +617,12 @@ export default function DashboardPage() {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Withdrawal failed");
+      if (!res.ok) {
+        setWithdrawError(data.error || "Withdrawal failed");
+        setWithdrawLoading(false);
+        setWithdrawStep("");
+        return;
+      }
 
       setWithdrawSuccess(`Withdrew ${amount} SOL — tx: ${data.tx_signature?.slice(0, 8)}...`);
       setWithdrawAmount("");
