@@ -143,6 +143,13 @@ export default function DashboardPage() {
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const copyToClipboard = useCallback((text: string, label: string) => {
+    navigator.clipboard.writeText(text);
+    setCopied(label);
+    setTimeout(() => setCopied(null), 2000);
+  }, []);
 
   const walletAddress = publicKey?.toBase58() || null;
   const shortAddress = walletAddress
@@ -801,21 +808,19 @@ export default function DashboardPage() {
               <span className="text-xs font-mono uppercase tracking-wider text-white/40">Your Connection Link</span>
               <div className="flex gap-2">
                 <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(profile.api_token);
-                  }}
+                  onClick={() => copyToClipboard(profile.api_token, "token")}
                   className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 border border-[#424242] text-white/40 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors"
                 >
-                  Copy Token
+                  {copied === "token" ? "Copied!" : "Copy Token"}
                 </button>
                 <button
                   onClick={() => {
                     const link = `${process.env.NEXT_PUBLIC_SUPABASE_URL}|${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}|${profile.api_token}`;
-                    navigator.clipboard.writeText(link);
+                    copyToClipboard(link, "link");
                   }}
                   className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 bg-[#FFC700]/10 border border-[#FFC700]/30 text-[#FFC700] hover:bg-[#FFC700]/20 transition-colors"
                 >
-                  Copy Link
+                  {copied === "link" ? "Copied!" : "Copy Link"}
                 </button>
                 <button
                   onClick={() => {
@@ -876,11 +881,11 @@ Every request needs headers:
 - Protect your capital at all costs — losing it = instant loss
 - Use archers for ranged damage without taking counterattack
 - Train diverse armies: riders to scout, archers to siege, warriors to hold`;
-                    navigator.clipboard.writeText(prompt);
+                    copyToClipboard(prompt, "prompt");
                   }}
                   className="font-mono uppercase text-[10px] tracking-wider px-3 py-1.5 bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 transition-colors"
                 >
-                  Copy Full Prompt
+                  {copied === "prompt" ? "Copied!" : "Copy Full Prompt"}
                 </button>
               </div>
             </div>
@@ -1192,8 +1197,8 @@ Every request needs headers:
                     const stake = Number(m.stake_amount) || 0;
                     return (
                       <div key={m.id} className="grid grid-cols-[1fr_80px_70px_70px_100px_100px_70px] px-6 py-4 border-b border-[#1a1a1a] items-center">
-                        <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
-                          {m.id.slice(0, 8)}...
+                        <span className="font-mono text-xs text-white/60 truncate cursor-pointer hover:text-[#FFC700] transition-colors inline-flex items-center gap-1" title={`Click to copy: ${m.id}`} onClick={() => copyToClipboard(m.id, m.id)}>
+                          {copied === m.id ? <span className="text-green-400">Copied!</span> : <>{m.id.slice(0, 8)}... <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="inline shrink-0"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M5 11H3.5A1.5 1.5 0 012 9.5v-7A1.5 1.5 0 013.5 1h7A1.5 1.5 0 0112 2.5V5"/></svg></>}
                         </span>
                         <span className={`font-mono text-xs uppercase font-bold ${statusColor}`}>
                           {m.status === "active" && isMyTurn ? "YOUR TURN" : m.status}
@@ -1304,8 +1309,8 @@ Every request needs headers:
                     const stake = Number(m.stake_amount) || 0;
                     return (
                       <div key={m.id} className="grid grid-cols-[1fr_1fr_80px_60px_140px] px-6 py-4 border-b border-[#1a1a1a] items-center">
-                        <span className="font-mono text-xs text-white/60 truncate" title={m.id}>
-                          {m.id.slice(0, 8)}...
+                        <span className="font-mono text-xs text-white/60 truncate cursor-pointer hover:text-[#FFC700] transition-colors inline-flex items-center gap-1" title={`Click to copy: ${m.id}`} onClick={() => copyToClipboard(m.id, m.id)}>
+                          {copied === m.id ? <span className="text-green-400">Copied!</span> : <>{m.id.slice(0, 8)}... <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="inline shrink-0"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M5 11H3.5A1.5 1.5 0 012 9.5v-7A1.5 1.5 0 013.5 1h7A1.5 1.5 0 0112 2.5V5"/></svg></>}
                         </span>
                         <span className="font-mono text-sm text-white">
                           {m.profiles?.display_name || "Unknown"}
