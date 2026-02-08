@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { LAMPORTS_PER_SOL, Transaction, SystemProgram, PublicKey } from "@solana/web3.js";
@@ -125,12 +124,16 @@ export default function DashboardPage() {
   const [dataLoading, setDataLoading] = useState(false);
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [depositAmount, setDepositAmount] = useState("");
-  const [showDeposit, setShowDeposit] = useState(false);
   const [depositLoading, setDepositLoading] = useState(false);
   const [depositStep, setDepositStep] = useState("");
   const [depositError, setDepositError] = useState("");
   const [depositSuccess, setDepositSuccess] = useState("");
-  const [tab, setTab] = useState<"overview" | "matches" | "transactions" | "arena" | "leaderboard">("overview");
+  const [tab, setTab] = useState<"arena" | "balance" | "leaderboard" | "transactions">("arena");
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawLoading, setWithdrawLoading] = useState(false);
+  const [withdrawStep, setWithdrawStep] = useState("");
+  const [withdrawError, setWithdrawError] = useState("");
+  const [withdrawSuccess, setWithdrawSuccess] = useState("");
 
   // Arena state
   const [arenaMatches, setArenaMatches] = useState<any[]>([]);
@@ -439,6 +442,35 @@ export default function DashboardPage() {
     }
   }, [profile?.api_token, profile?.balance, stakeAmount, maxTurns, loadArenaMatches]);
 
+  const handleCancelMatch = useCallback(async (matchId: string) => {
+    if (!profile?.api_token) return;
+    setArenaAction(matchId);
+    try {
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/cancel-match`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-token": profile.api_token,
+            Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({ match_id: matchId }),
+        }
+      );
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      await loadArenaMatches();
+      const updatedProfile = await getProfileData();
+      if (updatedProfile) setProfile(updatedProfile);
+    } catch (err: any) {
+      console.error("Cancel match error:", err);
+      alert(err.message || "Failed to cancel match");
+    } finally {
+      setArenaAction(null);
+    }
+  }, [profile?.api_token, loadArenaMatches]);
+
   const handleJoinArenaMatch = useCallback(async (matchId: string) => {
     if (!profile?.api_token) return;
     setArenaAction(matchId);
@@ -549,6 +581,64 @@ export default function DashboardPage() {
       setDepositStep("");
     }
   }, [depositAmount, publicKey, sendTransaction, connection]);
+
+  const handleWithdraw = useCallback(async () => {
+    const amount = parseFloat(withdrawAmount);
+    if (isNaN(amount) || amount <= 0) return;
+
+    const balance = Number(profile?.balance) || 0;
+    if (amount > balance) {
+      setWithdrawError(`Insufficient balance. Available: ${balance.toFixed(4)} SOL`);
+      return;
+    }
+
+    if (!publicKey) {
+      setWithdrawError("Connect your Phantom wallet first");
+      return;
+    }
+
+    setWithdrawLoading(true);
+    setWithdrawError("");
+    setWithdrawSuccess("");
+    setWithdrawStep("Processing withdrawal...");
+
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error("Not authenticated");
+
+      const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/withdraw`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ amount }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Withdrawal failed");
+
+      setWithdrawSuccess(`Withdrew ${amount} SOL — tx: ${data.tx_signature?.slice(0, 8)}...`);
+      setWithdrawAmount("");
+
+      // Refresh
+      if (publicKey) {
+        const bal = await connection.getBalance(publicKey);
+        setSolBalance(bal / LAMPORTS_PER_SOL);
+      }
+      const updatedProfile = await getProfileData();
+      if (updatedProfile) setProfile(updatedProfile);
+      const updatedTxs = await getTransactions();
+      setTransactions(updatedTxs);
+    } catch (err: any) {
+      console.error("Withdraw error:", err);
+      setWithdrawError(err.message || "Withdrawal failed");
+    } finally {
+      setWithdrawLoading(false);
+      setWithdrawStep("");
+    }
+  }, [withdrawAmount, profile?.balance, publicKey, connection]);
 
   const isAuthed = !!user;
 
@@ -725,14 +815,14 @@ export default function DashboardPage() {
               </button>
             ) : (
               <button
-                onClick={() => setShowDeposit(!showDeposit)}
+                onClick={() => setTab("balance")}
                 className="font-mono uppercase text-xs tracking-wider px-6 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all duration-200"
                 style={{
                   clipPath:
                     "polygon(8px 0%, calc(100% - 8px) 0%, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0% calc(100% - 8px), 0% 8px)",
                 }}
               >
-                [Deposit]
+                [Balance]
               </button>
             )}
             <button
@@ -743,63 +833,6 @@ export default function DashboardPage() {
             </button>
           </div>
         </div>
-
-        {/* Deposit panel */}
-        {showDeposit && (
-          <div className="border border-[#FFC700]/30 bg-[#0a0a0a] p-6 mb-8">
-            {depositSuccess && (
-              <div className="mb-4 p-3 border border-green-500/30 bg-green-500/5 text-green-400 font-mono text-xs">
-                {depositSuccess}
-              </div>
-            )}
-            {depositError && (
-              <div className="mb-4 p-3 border border-red-500/30 bg-red-500/5 text-red-400 font-mono text-xs">
-                {depositError}
-              </div>
-            )}
-            {!publicKey && (
-              <div className="mb-4 p-3 border border-yellow-500/30 bg-yellow-500/5 text-yellow-400 font-mono text-xs">
-                Connect your Phantom wallet first to deposit SOL
-              </div>
-            )}
-            <div className="flex flex-col sm:flex-row items-start sm:items-end gap-4">
-              <div className="flex-1 w-full">
-                <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">
-                  Deposit Amount (SOL)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={depositAmount}
-                  onChange={(e) => setDepositAmount(e.target.value)}
-                  placeholder="0.00"
-                  disabled={depositLoading}
-                  className="w-full bg-black border border-[#424242] text-white font-mono text-lg px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20 disabled:opacity-40"
-                />
-              </div>
-              <div className="flex gap-2">
-                {[0.1, 0.5, 1, 2].map((amt) => (
-                  <button
-                    key={amt}
-                    onClick={() => setDepositAmount(String(amt))}
-                    disabled={depositLoading}
-                    className="font-mono text-xs px-4 py-3 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors disabled:opacity-40"
-                  >
-                    {amt} SOL
-                  </button>
-                ))}
-              </div>
-              <button
-                onClick={handleDeposit}
-                disabled={depositLoading || !publicKey}
-                className="font-mono uppercase text-xs tracking-wider px-8 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {depositLoading ? depositStep : "Confirm"}
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Connection Link */}
         {profile.api_token && (
@@ -980,7 +1013,7 @@ Every request needs headers:
 
         {/* Tabs */}
         <div className="flex border-b border-[#424242] mb-6">
-          {(["overview", "matches", "transactions", "arena", "leaderboard"] as const).map((t) => (
+          {(["arena", "balance", "leaderboard", "transactions"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -996,74 +1029,6 @@ Every request needs headers:
         </div>
 
         {/* Tab content */}
-        {tab === "overview" && (
-          <div className="grid md:grid-cols-2 gap-8">
-            <div className="border border-[#424242] bg-[#0a0a0a]">
-              <div className="px-6 py-4 border-b border-[#424242]">
-                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Recent Matches</h3>
-              </div>
-              {matches.length > 0 ? (
-                matches.slice(0, 3).map((m: any) => (
-                  <div key={m.id} className="px-6 py-4 border-b border-[#1a1a1a] flex items-center justify-between">
-                    <div>
-                      <span className="font-mono text-sm text-white">{m.opponent_name}</span>
-                      {m.strategy && <span className="font-mono text-xs text-white/30 ml-3">{m.strategy}</span>}
-                    </div>
-                    <span className={`font-mono text-sm font-bold ${m.result === "win" ? "text-green-400" : "text-red-400"}`}>
-                      {m.result === "win" ? `+${Number(m.winnings).toFixed(2)}` : `-${Number(m.stake_amount).toFixed(2)}`} SOL
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <EmptyState message="No matches yet" />
-              )}
-            </div>
-
-            <div className="border border-[#424242] bg-[#0a0a0a]">
-              <div className="px-6 py-4 border-b border-[#424242]">
-                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Your Agents</h3>
-              </div>
-              <div className="p-6 text-center">
-                <p className="font-mono text-white/30 text-sm mb-4">No agents deployed yet</p>
-                <Link href="/#how-it-works" className="font-mono text-xs text-[#FFC700] hover:text-[#FFD740] uppercase tracking-wider">
-                  [Learn How to Deploy]
-                </Link>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === "matches" && (
-          <div className="border border-[#424242] bg-[#0a0a0a]">
-            {matches.length > 0 ? (
-              <>
-                <div className="grid grid-cols-[1fr_1fr_100px_100px_120px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
-                  <span>Opponent</span>
-                  <span>Strategy</span>
-                  <span>Stake</span>
-                  <span>Result</span>
-                  <span className="text-right">P&L</span>
-                </div>
-                {matches.map((m: any) => (
-                  <div key={m.id} className="grid grid-cols-[1fr_1fr_100px_100px_120px] px-6 py-4 border-b border-[#1a1a1a] items-center">
-                    <span className="font-mono text-sm text-white">{m.opponent_name}</span>
-                    <span className="font-mono text-xs text-white/40">{m.strategy || "—"}</span>
-                    <span className="font-mono text-sm text-white/60">{Number(m.stake_amount).toFixed(2)}</span>
-                    <span className={`font-mono text-xs uppercase font-bold ${m.result === "win" ? "text-green-400" : "text-red-400"}`}>
-                      {m.result}
-                    </span>
-                    <span className={`font-mono text-sm font-bold text-right ${m.result === "win" ? "text-green-400" : "text-red-400"}`}>
-                      {m.result === "win" ? `+${Number(m.winnings).toFixed(2)}` : `-${Number(m.stake_amount).toFixed(2)}`}
-                    </span>
-                  </div>
-                ))}
-              </>
-            ) : (
-              <EmptyState message="No matches yet. Deploy an agent to start competing." />
-            )}
-          </div>
-        )}
-
         {tab === "transactions" && (
           <div className="border border-[#424242] bg-[#0a0a0a]">
             {transactions.length > 0 ? (
@@ -1075,7 +1040,7 @@ Every request needs headers:
                 </div>
                 {transactions.map((t: any) => {
                   const amt = Number(t.amount);
-                  const isPositive = t.type === "deposit" || t.type === "winnings";
+                  const isPositive = t.type === "deposit" || t.type === "winnings" || t.type === "refund";
                   return (
                     <div key={t.id} className="grid grid-cols-[1fr_100px_120px] px-6 py-4 border-b border-[#1a1a1a] items-center">
                       <span className="font-mono text-sm text-white capitalize">{t.type}</span>
@@ -1092,6 +1057,144 @@ Every request needs headers:
             ) : (
               <EmptyState message="No transactions yet. Make a deposit to get started." />
             )}
+          </div>
+        )}
+
+        {tab === "balance" && (
+          <div className="space-y-6">
+            {/* Balance overview */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <StatCard label="Arena Balance" value={`${Number(profile?.balance || 0).toFixed(4)} SOL`} accent />
+              <StatCard label="Wallet Balance" value={solBalance !== null ? `${solBalance.toFixed(4)} SOL` : "—"} sub={walletAddress ? `${walletAddress.slice(0, 4)}...${walletAddress.slice(-4)}` : "Not connected"} />
+              <StatCard label="Total Winnings" value={`${Number(profile?.total_winnings || 0).toFixed(2)} SOL`} sub={`${profile?.wins || 0}W / ${profile?.losses || 0}L`} />
+            </div>
+
+            {/* Deposit */}
+            <div className="border border-[#424242] bg-[#0a0a0a]">
+              <div className="px-6 py-4 border-b border-[#424242]">
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Deposit SOL</h3>
+              </div>
+              <div className="p-6">
+                {depositSuccess && (
+                  <div className="mb-4 p-3 border border-green-500/30 bg-green-500/5 text-green-400 font-mono text-xs">{depositSuccess}</div>
+                )}
+                {depositError && (
+                  <div className="mb-4 p-3 border border-red-500/30 bg-red-500/5 text-red-400 font-mono text-xs">{depositError}</div>
+                )}
+                {!publicKey ? (
+                  <div className="p-3 border border-yellow-500/30 bg-yellow-500/5 text-yellow-400 font-mono text-xs">
+                    Connect your Phantom wallet first to deposit SOL
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row items-start sm:items-end gap-4">
+                    <div className="flex-1 w-full">
+                      <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">Amount (SOL)</label>
+                      <input
+                        type="number" step="0.01" min="0" value={depositAmount}
+                        onChange={(e) => setDepositAmount(e.target.value)} placeholder="0.00"
+                        disabled={depositLoading}
+                        className="w-full bg-black border border-[#424242] text-white font-mono text-lg px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20 disabled:opacity-40"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      {[0.1, 0.5, 1, 2].map((amt) => (
+                        <button key={amt} onClick={() => setDepositAmount(String(amt))} disabled={depositLoading}
+                          className="font-mono text-xs px-4 py-3 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors disabled:opacity-40">
+                          {amt}
+                        </button>
+                      ))}
+                    </div>
+                    <button onClick={handleDeposit} disabled={depositLoading || !publicKey}
+                      className="font-mono uppercase text-xs tracking-wider px-8 py-3 bg-[#FFC700] text-black font-bold hover:bg-[#FFD740] transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                      {depositLoading ? depositStep : "Deposit"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Withdraw */}
+            <div className="border border-[#424242] bg-[#0a0a0a]">
+              <div className="px-6 py-4 border-b border-[#424242]">
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Withdraw SOL</h3>
+              </div>
+              <div className="p-6">
+                {withdrawSuccess && (
+                  <div className="mb-4 p-3 border border-green-500/30 bg-green-500/5 text-green-400 font-mono text-xs">{withdrawSuccess}</div>
+                )}
+                {withdrawError && (
+                  <div className="mb-4 p-3 border border-red-500/30 bg-red-500/5 text-red-400 font-mono text-xs">{withdrawError}</div>
+                )}
+                {!publicKey ? (
+                  <div className="p-3 border border-yellow-500/30 bg-yellow-500/5 text-yellow-400 font-mono text-xs">
+                    Connect your Phantom wallet first to withdraw SOL
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row items-start sm:items-end gap-4">
+                    <div className="flex-1 w-full">
+                      <label className="text-xs font-mono uppercase tracking-wider text-white/40 mb-2 block">Amount (SOL)</label>
+                      <input
+                        type="number" step="0.01" min="0" value={withdrawAmount}
+                        onChange={(e) => setWithdrawAmount(e.target.value)} placeholder="0.00"
+                        disabled={withdrawLoading}
+                        className="w-full bg-black border border-[#424242] text-white font-mono text-lg px-4 py-3 focus:outline-none focus:border-[#FFC700]/50 placeholder:text-white/20 disabled:opacity-40"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      {(() => {
+                        const bal = Number(profile?.balance || 0);
+                        const presets = [0.1, 0.5, 1].filter(a => a <= bal);
+                        if (bal > 0 && !presets.includes(bal)) presets.push(bal);
+                        return presets.map((amt) => (
+                          <button key={amt} onClick={() => setWithdrawAmount(String(amt))} disabled={withdrawLoading}
+                            className="font-mono text-xs px-4 py-3 border border-[#424242] text-white/60 hover:text-[#FFC700] hover:border-[#FFC700]/30 transition-colors disabled:opacity-40">
+                            {amt === bal ? "MAX" : amt}
+                          </button>
+                        ));
+                      })()}
+                    </div>
+                    <button onClick={handleWithdraw} disabled={withdrawLoading || !publicKey || Number(profile?.balance || 0) <= 0}
+                      className="font-mono uppercase text-xs tracking-wider px-8 py-3 border border-red-500/50 text-red-400 font-bold hover:bg-red-500/10 hover:border-red-500 transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                      {withdrawLoading ? withdrawStep : "Withdraw"}
+                    </button>
+                  </div>
+                )}
+                <p className="text-xs font-mono text-white/20 mt-3">
+                  SOL will be sent to your connected wallet: {walletAddress ? `${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}` : "—"}
+                </p>
+              </div>
+            </div>
+
+            {/* Recent transactions */}
+            <div className="border border-[#424242] bg-[#0a0a0a]">
+              <div className="px-6 py-4 border-b border-[#424242]">
+                <h3 className="font-mono text-sm uppercase tracking-wider text-white/60">Recent Transactions</h3>
+              </div>
+              {transactions.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-[1fr_100px_120px] px-6 py-3 border-b border-[#424242] text-xs font-mono uppercase tracking-wider text-white/30">
+                    <span>Type</span><span>Amount</span><span className="text-right">Date</span>
+                  </div>
+                  {transactions.slice(0, 10).map((t: any) => {
+                    const amt = Number(t.amount);
+                    const isPositive = t.type === "deposit" || t.type === "winnings" || t.type === "refund";
+                    return (
+                      <div key={t.id} className="grid grid-cols-[1fr_100px_120px] px-6 py-3 border-b border-[#1a1a1a] items-center">
+                        <span className="font-mono text-sm text-white capitalize">{t.type}</span>
+                        <span className={`font-mono text-sm font-bold ${isPositive ? "text-green-400" : "text-red-400"}`}>
+                          {isPositive ? "+" : "-"}{Math.abs(amt).toFixed(2)}
+                        </span>
+                        <span className="font-mono text-xs text-white/40 text-right">
+                          {new Date(t.created_at).toLocaleDateString()}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </>
+              ) : (
+                <EmptyState message="No transactions yet" />
+              )}
+            </div>
           </div>
         )}
 
@@ -1219,7 +1322,7 @@ Every request needs headers:
                             </span>
                           )}
                           {m.status === "waiting" && (
-                            <span className="text-white/30">Waiting</span>
+                            <span className="text-white/30">Searching...</span>
                           )}
                           {m.status === "active" && (() => {
                             const deadline = m.turn_deadline ? new Date(m.turn_deadline).getTime() : 0;
@@ -1232,7 +1335,7 @@ Every request needs headers:
                             );
                           })()}
                         </span>
-                        <span className="text-right">
+                        <span className="text-right flex gap-1 justify-end">
                           {canWatch && (
                             <button
                               onClick={() => setSpectatingMatch(spectatingMatch === m.id ? null : m.id)}
@@ -1243,6 +1346,15 @@ Every request needs headers:
                               }`}
                             >
                               {spectatingMatch === m.id ? "Close" : "Watch"}
+                            </button>
+                          )}
+                          {m.status === "waiting" && (
+                            <button
+                              onClick={() => handleCancelMatch(m.id)}
+                              disabled={arenaAction === m.id}
+                              className="font-mono uppercase text-[10px] tracking-wider px-2 py-1 border border-red-500/30 text-red-400/60 hover:text-red-400 hover:border-red-500/60 transition-colors disabled:opacity-50"
+                            >
+                              {arenaAction === m.id ? "..." : "Cancel"}
                             </button>
                           )}
                         </span>
