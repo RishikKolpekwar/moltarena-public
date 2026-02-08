@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { startRunner } from "@/lib/moltarena-runner";
+import { executeAgentTurn } from "@/lib/agent-turn";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 async function ensureMatchParticipation(matchId: string, apiToken: string) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -56,9 +57,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Join match if needed
     const participation = await ensureMatchParticipation(matchId, apiToken);
 
-    const runner = await startRunner({
+    // Execute a single turn immediately
+    const result = await executeAgentTurn({
       matchId,
       apiToken,
       model,
@@ -66,7 +69,11 @@ export async function POST(req: NextRequest) {
       skillsMd,
     });
 
-    return NextResponse.json({ status: "running", runner, joinedMatch: participation.joined });
+    return NextResponse.json({
+      status: "ok",
+      joinedMatch: participation.joined,
+      turnResult: result,
+    });
   } catch (err: any) {
     console.error("[moltarena/wake] Error:", err);
     return NextResponse.json(

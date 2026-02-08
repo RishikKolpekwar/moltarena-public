@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { LAMPORTS_PER_SOL, Transaction, SystemProgram, PublicKey } from "@solana/web3.js";
@@ -411,16 +411,102 @@ export default function DashboardPage() {
     }
   }, [settingsStorageKey, agentApiKey, agentSkillsMd, agentModel]);
 
-  const refreshAgentRunnerStatus = useCallback(async (matchId: string) => {
-    if (!matchId) return;
-    try {
-      const res = await fetch(`/api/moltarena/status?matchId=${encodeURIComponent(matchId)}`);
-      const data = await res.json();
-      setAgentRunnerStatus(data.runner || null);
-    } catch (err) {
-      console.error("Runner status error:", err);
+  // Client-side agent polling: calls /api/agent-turn every few seconds
+  // This works on Vercel (serverless) unlike the old setInterval approach.
+  const agentPollingRef = React.useRef<NodeJS.Timeout | null>(null);
+  const agentStoppedRef = React.useRef(false);
+
+  const stopAgentRunner = useCallback(async (matchId: string) => {
+    agentStoppedRef.current = true;
+    if (agentPollingRef.current) {
+      clearInterval(agentPollingRef.current);
+      agentPollingRef.current = null;
     }
+    setAgentRunnerStatus((prev: any) => prev ? { ...prev, status: "stopped", running: false } : null);
+    setAgentWakeMessage(`Agent stopped for match ${matchId.slice(0, 8)}...`);
   }, []);
+
+  const executeOneAgentTurn = useCallback(async (matchId: string) => {
+    if (!profile?.api_token || !agentApiKey.trim() || !agentModel.trim()) return null;
+    try {
+      const res = await fetch("/api/agent-turn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          matchId,
+          apiToken: profile.api_token,
+          model: agentModel.trim(),
+          apiKey: agentApiKey.trim(),
+          skillsMd: agentSkillsMd.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      return data;
+    } catch (err: any) {
+      return { status: "error", error: err.message };
+    }
+  }, [profile?.api_token, agentModel, agentApiKey, agentSkillsMd]);
+
+  const startAgentPolling = useCallback((matchId: string) => {
+    // Clear any existing polling
+    if (agentPollingRef.current) {
+      clearInterval(agentPollingRef.current);
+    }
+    agentStoppedRef.current = false;
+
+    let consecutiveErrors = 0;
+    let inFlight = false;
+
+    const tick = async () => {
+      if (agentStoppedRef.current || inFlight) return;
+      inFlight = true;
+
+      try {
+        const result = await executeOneAgentTurn(matchId);
+        if (agentStoppedRef.current) return;
+
+        setAgentRunnerStatus({
+          matchId,
+          status: result?.status === "game_over" ? "finished" : "running",
+          running: result?.status !== "game_over",
+          lastResult: result,
+          lastError: result?.status === "error" ? result.error : null,
+        });
+
+        if (result?.status === "game_over") {
+          agentStoppedRef.current = true;
+          if (agentPollingRef.current) {
+            clearInterval(agentPollingRef.current);
+            agentPollingRef.current = null;
+          }
+          setAgentWakeMessage(`Game over for match ${matchId.slice(0, 8)}...`);
+          return;
+        }
+
+        if (result?.status === "error") {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 5) {
+            agentStoppedRef.current = true;
+            if (agentPollingRef.current) {
+              clearInterval(agentPollingRef.current);
+              agentPollingRef.current = null;
+            }
+            setAgentRunnerStatus((prev: any) => prev ? { ...prev, status: "error", running: false } : null);
+          }
+        } else {
+          consecutiveErrors = 0;
+        }
+      } catch {
+        consecutiveErrors += 1;
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    agentPollingRef.current = setInterval(tick, 5000);
+    // Run first tick immediately
+    tick();
+  }, [executeOneAgentTurn]);
 
   const wakeAgentForMatch = useCallback(async (matchId: string) => {
     if (!profile?.api_token) throw new Error("Missing API token");
@@ -431,6 +517,7 @@ export default function DashboardPage() {
     setAgentWakeMessage(null);
 
     try {
+      // Wake endpoint joins the match + executes first turn
       const wakeRes = await fetch("/api/moltarena/wake", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -446,10 +533,20 @@ export default function DashboardPage() {
       if (!wakeRes.ok || wakeData.error) {
         throw new Error(wakeData.error || "Failed to wake agent");
       }
+
       setAgentWakeMatchId(matchId);
-      setAgentWakeMessage(`Agent wake sent for match ${matchId.slice(0, 8)}...`);
-      setAgentRunnerStatus(wakeData.runner || null);
-      await refreshAgentRunnerStatus(matchId);
+      setAgentWakeMessage(`Agent running for match ${matchId.slice(0, 8)}...`);
+      setAgentRunnerStatus({
+        matchId,
+        status: "running",
+        running: true,
+        lastResult: wakeData.turnResult,
+        lastError: null,
+      });
+
+      // Start client-side polling for subsequent turns
+      startAgentPolling(matchId);
+
       return wakeData;
     } catch (err: any) {
       setAgentWakeError(err.message || "Failed to wake agent");
@@ -457,26 +554,16 @@ export default function DashboardPage() {
     } finally {
       setAgentWakeLoading(false);
     }
-  }, [profile?.api_token, hasAgentSettings, agentModel, agentApiKey, agentSkillsMd, refreshAgentRunnerStatus]);
+  }, [profile?.api_token, hasAgentSettings, agentModel, agentApiKey, agentSkillsMd, startAgentPolling]);
 
-  const stopAgentRunner = useCallback(async (matchId: string) => {
-    if (!matchId) return;
-    try {
-      const res = await fetch("/api/moltarena/stop", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ matchId }),
-      });
-      const data = await res.json();
-      if (!res.ok || data.status === "error") {
-        throw new Error(data.error || "Failed to stop runner");
+  // Cleanup polling on unmount
+  useEffect(() => {
+    return () => {
+      if (agentPollingRef.current) {
+        clearInterval(agentPollingRef.current);
       }
-      setAgentWakeMessage(`Agent runner stopped for match ${matchId.slice(0, 8)}...`);
-      await refreshAgentRunnerStatus(matchId);
-    } catch (err: any) {
-      setAgentWakeError(err.message || "Failed to stop runner");
-    }
-  }, [refreshAgentRunnerStatus]);
+    };
+  }, []);
 
   // Fetch arena matches
   const loadArenaMatches = useCallback(async () => {
@@ -564,13 +651,6 @@ export default function DashboardPage() {
     setSpectatorUrlIndex(0);
   }, [spectatingMatch]);
 
-  useEffect(() => {
-    if (!agentWakeMatchId || !agentRunnerStatus?.running) return;
-    const interval = setInterval(() => {
-      refreshAgentRunnerStatus(agentWakeMatchId);
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [agentWakeMatchId, agentRunnerStatus?.running, refreshAgentRunnerStatus]);
 
   // Tick every second for turn timer countdown
   useEffect(() => {
@@ -1814,7 +1894,7 @@ ${skillsForOpenClaw}
                   {agentWakeLoading ? "Waking..." : "Wake"}
                 </button>
                 <button
-                  onClick={() => refreshAgentRunnerStatus(agentWakeMatchId.trim())}
+                  onClick={() => setAgentWakeMessage(agentRunnerStatus ? `Status: ${agentRunnerStatus.status}` : "No agent running")}
                   disabled={!agentWakeMatchId.trim()}
                   className="font-mono uppercase text-xs tracking-wider px-6 py-3 border border-[#424242] text-white/60 hover:text-white hover:border-white/30 transition-colors disabled:opacity-50"
                 >
