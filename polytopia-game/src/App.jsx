@@ -9,6 +9,7 @@ import { useGameStore } from './store/gameStore.js';
 export default function App() {
   const endTurn = useGameStore(s => s.endTurn);
   const deselect = useGameStore(s => s.deselect);
+  const toggleTechTree = useGameStore(s => s.toggleTechTree);
   const gameOver = useGameStore(s => s.gameOver);
 
   useEffect(() => {
@@ -21,10 +22,13 @@ export default function App() {
       if (e.code === 'Escape') {
         deselect();
       }
+      if (e.code === 'KeyT') {
+        toggleTechTree();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [endTurn, deselect, gameOver]);
+  }, [endTurn, deselect, toggleTechTree, gameOver]);
 
   return (
     <div style={{
@@ -43,7 +47,7 @@ export default function App() {
       }} />
       <Canvas
         shadows
-        camera={{ position: [8, 12, 14], fov: 50, near: 0.1, far: 100 }}
+        camera={{ position: [10, 16, 18], fov: 50, near: 0.1, far: 150 }}
         gl={{
           antialias: true,
           toneMapping: 4, // ACESFilmicToneMapping
@@ -61,7 +65,7 @@ export default function App() {
           enableZoom
           enableRotate
           minDistance={6}
-          maxDistance={30}
+          maxDistance={45}
           maxPolarAngle={Math.PI / 2.2}
           minPolarAngle={0.3}
           mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }}

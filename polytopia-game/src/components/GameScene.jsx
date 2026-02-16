@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { TILE_SPACING, MAP_SIZE, TERRAIN_HEIGHTS, PLAYER_COLORS } from '../core/constants.js';
+import { TILE_SPACING, TERRAIN_HEIGHTS, PLAYER_COLORS } from '../core/constants.js';
 import { useGameStore } from '../store/gameStore.js';
 import Tile from './Tile.jsx';
 import UnitModel from './UnitModel.jsx';
@@ -283,15 +283,16 @@ export default function GameScene() {
   // Compute which tiles are fogged
   const fogTiles = useMemo(() => {
     const fogged = [];
-    for (let x = 0; x < MAP_SIZE; x++) {
-      for (let z = 0; z < MAP_SIZE; z++) {
+    const size = gameState.mapSize;
+    for (let x = 0; x < size; x++) {
+      for (let z = 0; z < size; z++) {
         if (!visibility.has(`${x},${z}`)) {
           fogged.push({ x, z });
         }
       }
     }
     return fogged;
-  }, [visibility]);
+  }, [visibility, gameState.mapSize]);
 
   // Filter visible units
   const visibleUnits = useMemo(() => {
@@ -308,10 +309,10 @@ export default function GameScene() {
         color={0xfff4e0}
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-15}
-        shadow-camera-right={15}
-        shadow-camera-top={15}
-        shadow-camera-bottom={-15}
+        shadow-camera-left={-20}
+        shadow-camera-right={20}
+        shadow-camera-top={20}
+        shadow-camera-bottom={-20}
       />
       <directionalLight position={[-5, 5, -5]} intensity={0.3} color={0x8ecae6} />
 

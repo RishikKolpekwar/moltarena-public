@@ -4,10 +4,12 @@ import { ActionHandler } from '../game/ActionHandler.js';
 import { INTERACTION } from '../core/constants.js';
 import { supabase } from '../lib/supabase.js';
 
-const gameState = new GameState(2);
+const DEFAULT_PLAYERS = 3;
+const gameState = new GameState(DEFAULT_PLAYERS);
 const actionHandler = new ActionHandler(gameState);
-actionHandler.recalcStarsPerTurn(0);
-actionHandler.recalcStarsPerTurn(1);
+for (let i = 0; i < DEFAULT_PLAYERS; i++) {
+  actionHandler.recalcStarsPerTurn(i);
+}
 
 export const useGameStore = create((set, get) => ({
   // Core game references
@@ -38,8 +40,39 @@ export const useGameStore = create((set, get) => ({
   turnFlash: null,
   techTreeOpen: false,
 
+  // Diplomacy
+  diplomacyTarget: null, // player index to show diplomacy modal for
+
+  // Notifications
+  notifications: [],
+  _notifId: 0,
+
+  // Exploration feedback
+  lastExploreGain: 0,
+
   // Persistence
   currentGameId: null,
+
+  addNotification(message, type = 'info') {
+    const id = ++get()._notifId;
+    set({ _notifId: id });
+    const notif = { id, message, type, timestamp: Date.now() };
+    set({ notifications: [...get().notifications, notif] });
+    setTimeout(() => {
+      set({ notifications: get().notifications.filter(n => n.id !== id) });
+    }, 3000);
+  },
+
+  _flushNotifications() {
+    const ah = get().actions;
+    if (ah.pendingNotifications.length > 0) {
+      const pending = [...ah.pendingNotifications];
+      ah.pendingNotifications = [];
+      for (const { message, type } of pending) {
+        get().addNotification(message, type);
+      }
+    }
+  },
 
   // Sync from gameState into reactive state
   sync() {
@@ -57,7 +90,9 @@ export const useGameStore = create((set, get) => ({
       winner: ah.winner,
       visibility: gs.computeVisibility(gs.currentPlayer),
       score: gs.computeScore(gs.currentPlayer),
+      lastExploreGain: ah.lastExploreGain || 0,
     });
+    get()._flushNotifications();
   },
 
   // ─── Persistence ───
@@ -183,21 +218,23 @@ export const useGameStore = create((set, get) => ({
     return data;
   },
 
-  newGame() {
-    const newGs = new GameState(2);
+  newGame(numPlayers = 3) {
+    const newGs = new GameState(numPlayers);
     const newAh = new ActionHandler(newGs);
-    newAh.recalcStarsPerTurn(0);
-    newAh.recalcStarsPerTurn(1);
+    for (let i = 0; i < numPlayers; i++) {
+      newAh.recalcStarsPerTurn(i);
+    }
 
     set({
       gameState: newGs,
       actions: newAh,
       currentGameId: null,
+      notifications: [],
     });
 
     get().sync();
     get().deselect();
-    console.log('[Game] New game started');
+    console.log(`[Game] New ${numPlayers}-player game started`);
   },
 
   // --- Actions ---
@@ -248,6 +285,7 @@ export const useGameStore = create((set, get) => ({
       attackTargets: [],
       interactionMode: INTERACTION.IDLE,
       openMenu: null,
+      diplomacyTarget: null,
     });
   },
 
@@ -262,6 +300,11 @@ export const useGameStore = create((set, get) => ({
     const targets = ah.getAttackTargets(selectedUnit);
     if (targets.length > 0 && !selectedUnit.attacked) {
       get().sync();
+      const exploreGain = ah.lastExploreGain || 0;
+      if (exploreGain > 0) {
+        set({ lastExploreGain: exploreGain });
+        setTimeout(() => set({ lastExploreGain: 0 }), 1500);
+      }
       set({
         validMoves: [],
         attackTargets: targets,
@@ -269,6 +312,11 @@ export const useGameStore = create((set, get) => ({
       });
     } else {
       get().sync();
+      const exploreGain = ah.lastExploreGain || 0;
+      if (exploreGain > 0) {
+        set({ lastExploreGain: exploreGain });
+        setTimeout(() => set({ lastExploreGain: 0 }), 1500);
+      }
       get().deselect();
     }
     get().saveGame(get().currentGameId);
@@ -316,6 +364,16 @@ export const useGameStore = create((set, get) => ({
     get().saveGame(get().currentGameId);
   },
 
+  chooseCityUpgrade(cityX, cityZ, rewardId) {
+    const { gameState: gs, actions: ah } = get();
+    const city = gs.cities.find(c => c.x === cityX && c.z === cityZ);
+    if (!city || !city.pendingUpgrade) return;
+    ah.applyCityUpgrade(city, rewardId, city.owner);
+    city.pendingUpgrade = null;
+    get().sync();
+    get().saveGame(get().currentGameId);
+  },
+
   endTurn() {
     const { actions: ah, gameState: gs } = get();
     if (ah.gameOver) return;
@@ -342,5 +400,43 @@ export const useGameStore = create((set, get) => ({
 
   toggleTechTree() {
     set({ techTreeOpen: !get().techTreeOpen, openMenu: null });
+  },
+
+  buildOnTile(buildingKey) {
+    const { selectedTile, gameState: gs, actions: ah } = get();
+    if (!selectedTile) return;
+    ah.buildOnTile(selectedTile.x, selectedTile.z, buildingKey, gs.currentPlayer);
+    get().sync();
+    set({ openMenu: null });
+    get().saveGame(get().currentGameId);
+  },
+
+  openDiplomacy(playerIndex) {
+    set({ diplomacyTarget: playerIndex });
+  },
+
+  closeDiplomacy() {
+    set({ diplomacyTarget: null });
+  },
+
+  offerPeace(toPlayer) {
+    const { actions: ah, gameState: gs } = get();
+    ah.offerPeace(gs.currentPlayer, toPlayer);
+    get().sync();
+    get().saveGame(get().currentGameId);
+  },
+
+  acceptPeace(fromPlayer) {
+    const { actions: ah, gameState: gs } = get();
+    ah.acceptPeace(fromPlayer, gs.currentPlayer);
+    get().sync();
+    get().saveGame(get().currentGameId);
+  },
+
+  establishEmbassy(toPlayer) {
+    const { actions: ah, gameState: gs } = get();
+    ah.establishEmbassy(gs.currentPlayer, toPlayer);
+    get().sync();
+    get().saveGame(get().currentGameId);
   },
 }));

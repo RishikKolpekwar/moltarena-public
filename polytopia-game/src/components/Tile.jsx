@@ -135,6 +135,72 @@ function MountainDecor({ x, h, z }) {
   );
 }
 
+/* ─── Ancient Ruins ─── */
+function RuinsDecor({ x, h, z }) {
+  const pillars = useMemo(() => {
+    const seed = Math.abs(Math.sin(x * 193.7 + z * 277.3)) * 10000;
+    return Array.from({ length: 3 }, (_, i) => {
+      const s = Math.abs(Math.sin(seed + i * 67.1)) * 10000;
+      return {
+        dx: ((s % 100) / 100 - 0.5) * 0.4,
+        dz: (((s * 7) % 100) / 100 - 0.5) * 0.4,
+        height: 0.15 + ((s * 3) % 100) / 500,
+        broken: i > 0, // first pillar is tall, others are broken
+      };
+    });
+  }, [x, z]);
+
+  return (
+    <group>
+      {pillars.map((p, i) => (
+        <group key={i}>
+          {/* Stone pillar */}
+          <mesh position={[x + p.dx, h + p.height / 2, z + p.dz]} castShadow>
+            <cylinderGeometry args={[0.04, 0.05, p.height, 5]} />
+            <meshStandardMaterial color={0x8a7d6b} roughness={0.9} />
+          </mesh>
+          {!p.broken && (
+            <>
+              {/* Pillar cap */}
+              <mesh position={[x + p.dx, h + p.height + 0.02, z + p.dz]}>
+                <boxGeometry args={[0.1, 0.03, 0.1]} />
+                <meshStandardMaterial color={0x9a8c7a} roughness={0.85} />
+              </mesh>
+              {/* Glowing star on top */}
+              <mesh position={[x + p.dx, h + p.height + 0.06, z + p.dz]}>
+                <sphereGeometry args={[0.025, 6, 6]} />
+                <meshStandardMaterial color={0xffd700} emissive={0xffaa00} emissiveIntensity={0.8} />
+              </mesh>
+            </>
+          )}
+        </group>
+      ))}
+      {/* Scattered stone blocks */}
+      <mesh position={[x + 0.15, h + 0.025, z - 0.1]} rotation={[0, 0.5, 0.1]}>
+        <boxGeometry args={[0.08, 0.05, 0.06]} />
+        <meshStandardMaterial color={0x7a6d5b} roughness={0.95} />
+      </mesh>
+    </group>
+  );
+}
+
+/* ─── Deep Ocean ─── */
+function OceanDecor({ x, h, z }) {
+  return (
+    <group>
+      {/* Dark water surface */}
+      <mesh position={[x, h + 0.008, z]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.42, 8]} />
+        <meshStandardMaterial
+          color={0x0d3d5c}
+          transparent opacity={0.2}
+          metalness={0.4} roughness={0.15}
+        />
+      </mesh>
+    </group>
+  );
+}
+
 /* ─── Water surface decorations ─── */
 function WaterDecor({ x, h, z, isShallow }) {
   const waves = useMemo(() => {
@@ -272,30 +338,27 @@ function VillageDecor({ x, h, z }) {
 
 function ResourceMarker({ x, h, z, resource }) {
   if (resource === 'fruit') {
-    const fruits = [
-      { dx: 0.22, dz: 0.23, s: 1.0 },
-      { dx: 0.33, dz: 0.12, s: 0.92 },
-      { dx: 0.12, dz: 0.34, s: 0.85 },
-    ];
     return (
       <group>
-        {fruits.map((f, i) => (
+        {/* Circular fruit cluster — round like Polytopia icons */}
+        <mesh position={[x + 0.24, h + 0.005, z + 0.24]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.18, 16]} />
+          <meshStandardMaterial color={0xf6ca3f} transparent opacity={0.5} roughness={0.85} />
+        </mesh>
+        {[
+          { dx: 0.24, dz: 0.18, s: 1.0 },
+          { dx: 0.18, dz: 0.28, s: 0.9 },
+          { dx: 0.30, dz: 0.30, s: 0.85 },
+        ].map((f, i) => (
           <group key={i}>
-            <mesh position={[x + f.dx, h + 0.08 * f.s, z + f.dz]} castShadow>
-              <boxGeometry args={[0.12 * f.s, 0.12 * f.s, 0.12 * f.s]} />
-              <meshStandardMaterial color={0xff8f1f} roughness={0.45} metalness={0.02} />
+            <mesh position={[x + f.dx, h + 0.06 * f.s, z + f.dz]} castShadow>
+              <sphereGeometry args={[0.055 * f.s, 8, 6]} />
+              <meshStandardMaterial color={0xff8f1f} roughness={0.4} metalness={0.05} />
             </mesh>
-            <mesh position={[x + f.dx, h + 0.145 * f.s, z + f.dz]}>
-              <coneGeometry args={[0.018 * f.s, 0.03 * f.s, 4]} />
+            {/* Leaf on top */}
+            <mesh position={[x + f.dx, h + 0.11 * f.s, z + f.dz]}>
+              <coneGeometry args={[0.015 * f.s, 0.025 * f.s, 4]} />
               <meshStandardMaterial color={0x2d8d2d} roughness={0.7} />
-            </mesh>
-            <mesh position={[x + f.dx - 0.018 * f.s, h + 0.09 * f.s, z + f.dz - 0.02 * f.s]}>
-              <sphereGeometry args={[0.008 * f.s, 4, 4]} />
-              <meshStandardMaterial color={0xff4a1f} />
-            </mesh>
-            <mesh position={[x + f.dx + 0.02 * f.s, h + 0.072 * f.s, z + f.dz + 0.018 * f.s]}>
-              <sphereGeometry args={[0.008 * f.s, 4, 4]} />
-              <meshStandardMaterial color={0xff4a1f} />
             </mesh>
           </group>
         ))}
@@ -313,6 +376,23 @@ function ResourceMarker({ x, h, z, resource }) {
         <mesh position={[x + 0.35, h + 0.065, z + 0.14]} castShadow>
           <boxGeometry args={[0.1, 0.1, 0.1]} />
           <meshStandardMaterial color={0x79d92e} roughness={0.45} />
+        </mesh>
+      </group>
+    );
+  }
+
+  if (resource === 'fish') {
+    return (
+      <group>
+        {/* Fish icon — small fish shapes */}
+        <mesh position={[x + 0.1, h + 0.04, z + 0.1]} rotation={[0, 0.3, 0]} castShadow>
+          <sphereGeometry args={[0.04, 6, 4]} />
+          <meshStandardMaterial color={0x48cae4} roughness={0.3} metalness={0.1} />
+        </mesh>
+        {/* Tail */}
+        <mesh position={[x + 0.18, h + 0.04, z + 0.13]} rotation={[0, 0.3, 0]}>
+          <coneGeometry args={[0.03, 0.04, 3]} />
+          <meshStandardMaterial color={0x48cae4} roughness={0.3} />
         </mesh>
       </group>
     );
@@ -386,6 +466,8 @@ export default function Tile({ tile, mapOffset, onClick, fogged }) {
           {tile.terrain === TERRAIN.MOUNTAIN && <MountainDecor x={px} h={height} z={pz} />}
           {tile.terrain === TERRAIN.CITY && <CityDecor x={px} h={height} z={pz} owner={tile.owner} />}
           {tile.terrain === TERRAIN.VILLAGE && <VillageDecor x={px} h={height} z={pz} />}
+          {tile.terrain === TERRAIN.RUINS && <RuinsDecor x={px} h={height} z={pz} />}
+          {tile.terrain === TERRAIN.OCEAN && <OceanDecor x={px} h={height} z={pz} />}
           {(tile.terrain === TERRAIN.WATER || tile.terrain === TERRAIN.SHALLOW_WATER) && <WaterDecor x={px} h={height} z={pz} isShallow={tile.terrain === TERRAIN.SHALLOW_WATER} />}
           {tile.resource && <ResourceMarker x={px} h={height} z={pz} resource={tile.resource} />}
         </>

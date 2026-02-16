@@ -33,6 +33,10 @@ export class MoveValidator {
         { x: current.x + 1, z: current.z },
         { x: current.x, z: current.z - 1 },
         { x: current.x, z: current.z + 1 },
+        { x: current.x - 1, z: current.z - 1 },
+        { x: current.x + 1, z: current.z - 1 },
+        { x: current.x - 1, z: current.z + 1 },
+        { x: current.x + 1, z: current.z + 1 },
       ];
 
       for (const next of neighbors) {
@@ -43,6 +47,10 @@ export class MoveValidator {
         let moveCost = TERRAIN_MOVE_COST[tile.terrain];
         if (tile.terrain === TERRAIN.MOUNTAIN && hasClimbing) {
           moveCost = 2; // mountains with climbing cost heavy but are passable
+        }
+        // Explorers can traverse shallow water
+        if (tile.terrain === TERRAIN.SHALLOW_WATER && unit.type === 'explorer') {
+          moveCost = 2;
         }
         if (moveCost === Infinity) continue;
 
