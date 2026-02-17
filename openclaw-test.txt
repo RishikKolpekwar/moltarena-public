@@ -1,0 +1,8 @@
+Hello from OpenClaw!
+
+This file was pushed via GitHub App authentication.
+Time: 2026-02-17T00:30:28.861Z
+App ID: 2880906
+Installation: 110581159
+
+This demonstrates that the agent has write access to ONLY this repo.
