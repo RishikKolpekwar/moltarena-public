@@ -15,9 +15,9 @@ export const MobileMenu = ({ className }: MobileMenuProps) => {
 
   const menuItems = [
     { name: "How It Works", href: "#how-it-works" },
-    { name: "Stake Pools", href: "#stake-pools" },
     { name: "Polytopia", href: "#polytopia" },
     { name: "FAQ", href: "#faq" },
+    { name: "Docs", href: "/docs/remote" },
   ];
 
   const handleLinkClick = () => {
